@@ -1,0 +1,32 @@
+import cors from "cors";
+import express from "express";
+import helmet from "helmet";
+import { config } from "./config.js";
+import { authenticate } from "./middleware/auth.js";
+import { errorHandler } from "./middleware/error.js";
+import { authRouter } from "./routes/auth.js";
+import { dashboardRouter } from "./routes/dashboard.js";
+import { examsRouter } from "./routes/exams.js";
+import { marksRouter } from "./routes/marks.js";
+import { reportsRouter } from "./routes/reports.js";
+import { studentsRouter } from "./routes/students.js";
+
+export function createApp() {
+  const app = express();
+  app.use(helmet());
+  app.use(cors({ origin: config.corsOrigin }));
+  app.use(express.json({ limit: "2mb" }));
+
+  app.get("/api/health", (_req, res) => res.json({ ok: true }));
+  app.use("/api/auth", authRouter);
+
+  app.use("/api", authenticate);
+  app.use("/api/dashboard", dashboardRouter);
+  app.use("/api/students", studentsRouter);
+  app.use("/api/exams", examsRouter);
+  app.use("/api/marks", marksRouter);
+  app.use("/api/reports", reportsRouter);
+
+  app.use(errorHandler);
+  return app;
+}

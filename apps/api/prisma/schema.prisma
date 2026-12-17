@@ -1,0 +1,348 @@
+// EduTrack data model. Every tenant-owned table carries schoolId so the
+// platform can start with one school and grow into multi-school SaaS.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  SCHOOL_ADMIN
+  PRINCIPAL
+  HOD
+  EXAM_OFFICER
+  TEACHER
+}
+
+enum Curriculum {
+  KCSE_844
+  CBC_CBE
+}
+
+// Absent, exempt and missing are deliberately distinct from a score of 0.
+enum MarkStatus {
+  PRESENT
+  ABSENT
+  EXEMPT
+  MISSING
+}
+
+enum ExamStatus {
+  DRAFT
+  OPEN
+  MARKING
+  VALIDATED
+  PUBLISHED
+  CLOSED
+}
+
+enum ReportStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  RETURNED
+}
+
+enum RoundingMode {
+  HALF_UP
+  HALF_EVEN
+  FLOOR
+  CEIL
+}
+
+enum RankingPolicy {
+  COMPETITION // 1,2,2,4
+  DENSE // 1,2,2,3
+  NONE // CBC: no ranking
+}
+
+model School {
+  id         String     @id @default(cuid())
+  name       String
+  code       String     @unique
+  curriculum Curriculum @default(KCSE_844)
+  county     String?
+  createdAt  DateTime   @default(now())
+
+  users           User[]
+  departments     Department[]
+  academicYears   AcademicYear[]
+  classLevels     ClassLevel[]
+  subjects        Subject[]
+  students        Student[]
+  exams           Exam[]
+  gradeScales     GradeScale[]
+  teacherReports  TeacherReport[]
+  auditLogs       AuditLog[]
+  notifications   Notification[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  schoolId     String?
+  school       School?  @relation(fields: [schoolId], references: [id])
+  email        String   @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  role         Role
+  active       Boolean  @default(true)
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id])
+  createdAt    DateTime @default(now())
+
+  assignments   TeacherAssignment[]
+  reports       TeacherReport[]     @relation("ReportAuthor")
+  reviewedReports TeacherReport[]   @relation("ReportReviewer")
+  enteredMarks  Mark[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+
+  @@index([schoolId, role])
+}
+
+model Department {
+  id       String @id @default(cuid())
+  schoolId String
+  school   School @relation(fields: [schoolId], references: [id])
+  name     String
+
+  subjects Subject[]
+  users    User[]
+
+  @@unique([schoolId, name])
+}
+
+model AcademicYear {
+  id        String   @id @default(cuid())
+  schoolId  String
+  school    School   @relation(fields: [schoolId], references: [id])
+  name      String // e.g. "2026"
+  startDate DateTime
+  endDate   DateTime
+  current   Boolean  @default(false)
+
+  terms Term[]
+
+  @@unique([schoolId, name])
+}
+
+model Term {
+  id             String       @id @default(cuid())
+  academicYearId String
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id])
+  name           String // "Term 1"
+  startDate      DateTime
+  endDate        DateTime
+
+  exams Exam[]
+
+  @@unique([academicYearId, name])
+}
+
+// Form 1-4 under 8-4-4, or Grade 7-9/10-12 under CBC/CBE.
+model ClassLevel {
+  id       String @id @default(cuid())
+  schoolId String
+  school   School @relation(fields: [schoolId], references: [id])
+  name     String
+  order    Int
+
+  streams Stream[]
+
+  @@unique([schoolId, name])
+}
+
+model Stream {
+  id           String     @id @default(cuid())
+  classLevelId String
+  classLevel   ClassLevel @relation(fields: [classLevelId], references: [id])
+  name         String // "East", "A"
+
+  students    Student[]
+  assignments TeacherAssignment[]
+
+  @@unique([classLevelId, name])
+}
+
+model Subject {
+  id           String      @id @default(cuid())
+  schoolId     String
+  school       School      @relation(fields: [schoolId], references: [id])
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id])
+  code         String // KNEC code, e.g. "121"
+  name         String
+  compulsory   Boolean     @default(false)
+
+  assignments  TeacherAssignment[]
+  examSubjects ExamSubject[]
+
+  @@unique([schoolId, code])
+}
+
+model Student {
+  id              String   @id @default(cuid())
+  schoolId        String
+  school          School   @relation(fields: [schoolId], references: [id])
+  admissionNumber String
+  firstName       String
+  lastName        String
+  gender          String?
+  streamId        String
+  stream          Stream   @relation(fields: [streamId], references: [id])
+  guardianPhone   String?
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  marks Mark[]
+
+  @@unique([schoolId, admissionNumber])
+  @@index([streamId])
+}
+
+model TeacherAssignment {
+  id        String  @id @default(cuid())
+  teacherId String
+  teacher   User    @relation(fields: [teacherId], references: [id])
+  subjectId String
+  subject   Subject @relation(fields: [subjectId], references: [id])
+  streamId  String
+  stream    Stream  @relation(fields: [streamId], references: [id])
+
+  @@unique([teacherId, subjectId, streamId])
+}
+
+// School-defined grade boundaries, weightings and rounding/ranking policy.
+model GradeScale {
+  id            String        @id @default(cuid())
+  schoolId      String
+  school        School        @relation(fields: [schoolId], references: [id])
+  name          String
+  curriculum    Curriculum
+  rounding      RoundingMode  @default(HALF_UP)
+  decimals      Int           @default(0)
+  rankingPolicy RankingPolicy @default(COMPETITION)
+  isDefault     Boolean       @default(false)
+
+  boundaries GradeBoundary[]
+  exams      Exam[]
+
+  @@unique([schoolId, name])
+}
+
+model GradeBoundary {
+  id           String     @id @default(cuid())
+  gradeScaleId String
+  gradeScale   GradeScale @relation(fields: [gradeScaleId], references: [id], onDelete: Cascade)
+  grade        String // "A", "A-", "EE1", ...
+  minPercent   Float // inclusive lower bound
+  points       Float? // 12 for A, 11 for A-, ... used for KCSE mean grade
+  descriptor   String? // CBC competency descriptor
+
+  @@unique([gradeScaleId, grade])
+}
+
+model Exam {
+  id           String     @id @default(cuid())
+  schoolId     String
+  school       School     @relation(fields: [schoolId], references: [id])
+  termId       String
+  term         Term       @relation(fields: [termId], references: [id])
+  gradeScaleId String
+  gradeScale   GradeScale @relation(fields: [gradeScaleId], references: [id])
+  name         String // "Mid-Term 1", "End of Term"
+  status       ExamStatus @default(DRAFT)
+  startsOn     DateTime?
+  endsOn       DateTime?
+  createdAt    DateTime   @default(now())
+
+  subjects ExamSubject[]
+
+  @@index([schoolId, termId])
+}
+
+// A subject within an exam. components describes papers/CATs and weightings,
+// e.g. [{name:"Paper 1",max:80,weight:0.5},{name:"CAT",max:30,weight:0.5}].
+model ExamSubject {
+  id         String  @id @default(cuid())
+  examId     String
+  exam       Exam    @relation(fields: [examId], references: [id], onDelete: Cascade)
+  subjectId  String
+  subject    Subject @relation(fields: [subjectId], references: [id])
+  maxMarks   Float   @default(100)
+  weight     Float   @default(1)
+  components Json?
+
+  marks Mark[]
+
+  @@unique([examId, subjectId])
+}
+
+model Mark {
+  id            String      @id @default(cuid())
+  examSubjectId String
+  examSubject   ExamSubject @relation(fields: [examSubjectId], references: [id], onDelete: Cascade)
+  studentId     String
+  student       Student     @relation(fields: [studentId], references: [id])
+  score         Float? // null unless status is PRESENT
+  status        MarkStatus  @default(MISSING)
+  enteredById   String?
+  enteredBy     User?       @relation(fields: [enteredById], references: [id])
+  updatedAt     DateTime    @updatedAt
+
+  @@unique([examSubjectId, studentId])
+  @@index([studentId])
+}
+
+model TeacherReport {
+  id         String       @id @default(cuid())
+  schoolId   String
+  school     School       @relation(fields: [schoolId], references: [id])
+  authorId   String
+  author     User         @relation("ReportAuthor", fields: [authorId], references: [id])
+  reviewerId String?
+  reviewer   User?        @relation("ReportReviewer", fields: [reviewerId], references: [id])
+  title      String
+  body       String
+  recommendations String?
+  status     ReportStatus @default(DRAFT)
+  reviewNote String?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@index([schoolId, status])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  schoolId  String
+  school    School   @relation(fields: [schoolId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  message   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, read])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  schoolId  String?
+  school    School?  @relation(fields: [schoolId], references: [id])
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String // "mark.update", "report.approve"
+  entity    String
+  entityId  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([schoolId, createdAt])
+}

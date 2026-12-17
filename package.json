@@ -1,0 +1,16 @@
+{
+  "name": "edutrack",
+  "private": true,
+  "version": "0.1.0",
+  "description": "EduTrack: Secondary School Examination Analysis and Academic Management System (KCSE 8-4-4 and CBC/CBE)",
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev:api": "npm run dev -w apps/api",
+    "dev:web": "npm run dev -w apps/web",
+    "build": "npm run build -w apps/api && npm run build -w apps/web",
+    "test": "npm run test -w apps/api",
+    "typecheck": "npm run typecheck -w apps/api && npm run typecheck -w apps/web",
+    "db:migrate": "npm run db:migrate -w apps/api",
+    "db:seed": "npm run db:seed -w apps/api"
+  }
+}

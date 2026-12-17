@@ -1,0 +1,14 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: edutrack
+      POSTGRES_PASSWORD: edutrack
+      POSTGRES_DB: edutrack
+    ports:
+      - "5432:5432"
+    volumes:
+      - edutrack_data:/var/lib/postgresql/data
+
+volumes:
+  edutrack_data:
