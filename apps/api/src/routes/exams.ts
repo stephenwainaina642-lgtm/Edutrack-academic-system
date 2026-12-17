@@ -1,20 +1,29 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf } from "../middleware/auth.js";
 import {
-  rank,
-  roundValue,
-  subjectResult,
-  summarise,
-  weightedMeanPercent,
-  type Boundary,
-  type MarkInput,
-} from "../services/grading.js";
+  computeExamResults,
+  computeSubjectAnalysis,
+  teacherStreamIds,
+  type ResultScope,
+} from "../services/results.js";
 
 export const examsRouter = Router();
+
+/** Builds the learner scope for this request: requested stream plus teacher restriction. */
+async function scopeFor(req: Request): Promise<ResultScope> {
+  const streamId = typeof req.query.streamId === "string" && req.query.streamId ? req.query.streamId : undefined;
+  const allowedStreamIds = req.user!.role === "TEACHER" ? await teacherStreamIds(req.user!.id) : null;
+  return { streamId, allowedStreamIds };
+}
+
+function passMarkOf(req: Request): number {
+  const n = Number(req.query.passMark);
+  return Number.isFinite(n) && n > 0 && n <= 100 ? n : 50;
+}
 
 examsRouter.get(
   "/",
@@ -24,7 +33,11 @@ examsRouter.get(
     const exams = await prisma.exam.findMany({
       where: { schoolId },
       orderBy: { createdAt: "desc" },
-      include: { term: { include: { academicYear: true } }, subjects: { include: { subject: true } } },
+      include: {
+        term: { include: { academicYear: true } },
+        gradeScale: { select: { id: true, name: true, curriculum: true, rankingPolicy: true } },
+        subjects: { include: { subject: true }, orderBy: { subject: { code: "asc" } } },
+      },
     });
     res.json({ exams });
   }),
@@ -91,6 +104,9 @@ const statusSchema = z.object({
   status: z.enum(["DRAFT", "OPEN", "MARKING", "VALIDATED", "PUBLISHED", "CLOSED"]),
 });
 
+// Each status may move forward one step or back one step.
+const ORDER = ["DRAFT", "OPEN", "MARKING", "VALIDATED", "PUBLISHED", "CLOSED"] as const;
+
 examsRouter.patch(
   "/:examId/status",
   requireRole("SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER"),
@@ -98,8 +114,16 @@ examsRouter.patch(
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
     const { status } = statusSchema.parse(req.body);
-    const exam = await prisma.exam.findFirst({ where: { id: req.params.examId, schoolId } });
+    const exam = await prisma.exam.findFirst({
+      where: { id: req.params.examId, schoolId },
+      include: { subjects: true },
+    });
     if (!exam) return res.status(404).json({ error: "Exam not found" });
+
+    const step = ORDER.indexOf(status) - ORDER.indexOf(exam.status);
+    if (Math.abs(step) !== 1) {
+      return res.status(409).json({ error: `An exam cannot move from ${exam.status} to ${status} directly` });
+    }
 
     if (status === "VALIDATED") {
       const missing = await prisma.mark.count({
@@ -109,6 +133,19 @@ examsRouter.patch(
         return res.status(409).json({ error: `${missing} marks are still missing`, missing });
       }
     }
+
+    // Opening an exam creates a MISSING entry for every active learner and subject so
+    // submission progress is visible from the start.
+    if (status === "OPEN" && exam.status === "DRAFT") {
+      const students = await prisma.student.findMany({ where: { schoolId, active: true }, select: { id: true } });
+      await prisma.mark.createMany({
+        data: exam.subjects.flatMap((es) =>
+          students.map((st) => ({ examSubjectId: es.id, studentId: st.id, status: "MISSING" as const })),
+        ),
+        skipDuplicates: true,
+      });
+    }
+
     const updated = await prisma.exam.update({ where: { id: exam.id }, data: { status } });
     await audit({
       schoolId,
@@ -122,7 +159,7 @@ examsRouter.patch(
   }),
 );
 
-/** Submission progress per subject: how many learners still have missing marks. */
+/** Submission progress per subject: how many learners are present, absent, exempt or missing. */
 examsRouter.get(
   "/:examId/progress",
   asyncHandler(async (req, res) => {
@@ -130,7 +167,7 @@ examsRouter.get(
     if (!schoolId) return;
     const exam = await prisma.exam.findFirst({
       where: { id: req.params.examId, schoolId },
-      include: { subjects: { include: { subject: true } } },
+      include: { subjects: { include: { subject: true }, orderBy: { subject: { code: "asc" } } } },
     });
     if (!exam) return res.status(404).json({ error: "Exam not found" });
 
@@ -140,121 +177,56 @@ examsRouter.get(
       _count: true,
     });
     const progress = exam.subjects.map((es) => {
-      const counts = { PRESENT: 0, ABSENT: 0, EXEMPT: 0, MISSING: 0 } as Record<string, number>;
+      const counts: Record<string, number> = { PRESENT: 0, ABSENT: 0, EXEMPT: 0, MISSING: 0 };
       rows.filter((r) => r.examSubjectId === es.id).forEach((r) => (counts[r.status] = r._count));
-      const total = Object.values(counts).reduce((a, b) => a + b, 0);
+      const total = counts.PRESENT + counts.ABSENT + counts.EXEMPT + counts.MISSING;
       return { subject: es.subject.name, examSubjectId: es.id, total, ...counts };
     });
     res.json({ progress });
   }),
 );
 
-/** Student results with grades, mean, points and rank. Optional ?streamId filter. */
+/** Student results with grades, mean, points and ranks. Optional ?streamId and ?passMark. */
 examsRouter.get(
   "/:examId/results",
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
-    const streamId = typeof req.query.streamId === "string" ? req.query.streamId : undefined;
-
-    const exam = await prisma.exam.findFirst({
-      where: { id: req.params.examId, schoolId },
-      include: {
-        gradeScale: { include: { boundaries: true } },
-        subjects: { include: { subject: true } },
-      },
-    });
-    if (!exam) return res.status(404).json({ error: "Exam not found" });
-
-    const scale = exam.gradeScale;
-    const boundaries: Boundary[] = scale.boundaries;
-    const students = await prisma.student.findMany({
-      where: { schoolId, active: true, ...(streamId ? { streamId } : {}) },
-      include: {
-        stream: { include: { classLevel: true } },
-        marks: { where: { examSubject: { examId: exam.id } } },
-      },
-      orderBy: { lastName: "asc" },
-    });
-
-    const esById = new Map(exam.subjects.map((es) => [es.id, es]));
-    const rows = students.map((st) => {
-      const inputs: MarkInput[] = [];
-      const subjects = st.marks.flatMap((m) => {
-        const es = esById.get(m.examSubjectId);
-        if (!es) return [];
-        const input: MarkInput = { score: m.score, status: m.status, maxMarks: es.maxMarks, weight: es.weight };
-        inputs.push(input);
-        const r = subjectResult(input, boundaries, scale.decimals, scale.rounding);
-        return [{ subject: es.subject.name, code: es.subject.code, status: m.status, score: m.score, ...r }];
-      });
-      const meanRaw = weightedMeanPercent(inputs);
-      const mean = meanRaw === null ? null : roundValue(meanRaw, scale.decimals, scale.rounding);
-      const totalPoints = subjects.reduce((a, s) => a + (s.points ?? 0), 0);
-      return {
-        studentId: st.id,
-        admissionNumber: st.admissionNumber,
-        name: `${st.firstName} ${st.lastName}`,
-        stream: `${st.stream.classLevel.name} ${st.stream.name}`,
-        subjects,
-        meanPercent: mean,
-        totalPoints,
-      };
-    });
-
-    const ranks = rank(
-      rows.map((r) => ({ id: r.studentId, value: r.meanPercent })),
-      scale.rankingPolicy,
-    );
-    const results = rows
-      .map((r) => ({ ...r, rank: ranks.get(r.studentId) ?? null }))
-      .sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9));
-
-    res.json({
-      exam: { id: exam.id, name: exam.name, curriculum: scale.curriculum, rankingPolicy: scale.rankingPolicy },
-      summary: summarise(rows.map((r) => r.meanPercent)),
-      results,
-    });
+    const data = await computeExamResults(schoolId, req.params.examId, await scopeFor(req), passMarkOf(req));
+    if (!data) return res.status(404).json({ error: "Exam not found" });
+    res.json(data);
   }),
 );
 
-/** Per-subject analysis: mean, range, pass rate, grade distribution. */
+/** Per-subject analysis: mean, range, pass rate, grade distribution, absent/missing counts. */
 examsRouter.get(
   "/:examId/analysis",
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
-    const exam = await prisma.exam.findFirst({
-      where: { id: req.params.examId, schoolId },
-      include: {
-        gradeScale: { include: { boundaries: true } },
-        subjects: { include: { subject: true, marks: true } },
-      },
-    });
-    if (!exam) return res.status(404).json({ error: "Exam not found" });
-    const scale = exam.gradeScale;
+    const data = await computeSubjectAnalysis(schoolId, req.params.examId, await scopeFor(req), passMarkOf(req));
+    if (!data) return res.status(404).json({ error: "Exam not found" });
+    res.json(data);
+  }),
+);
 
-    const subjects = exam.subjects.map((es) => {
-      const results = es.marks.map((m) =>
-        subjectResult(
-          { score: m.score, status: m.status, maxMarks: es.maxMarks },
-          scale.boundaries,
-          scale.decimals,
-          scale.rounding,
-        ),
-      );
-      const distribution: Record<string, number> = {};
-      results.forEach((r) => {
-        if (r.grade) distribution[r.grade] = (distribution[r.grade] ?? 0) + 1;
-      });
-      return {
-        subject: es.subject.name,
-        ...summarise(results.map((r) => r.percent)),
-        distribution,
-        absent: es.marks.filter((m) => m.status === "ABSENT").length,
-        missing: es.marks.filter((m) => m.status === "MISSING").length,
-      };
-    });
-    res.json({ exam: { id: exam.id, name: exam.name }, subjects });
+/** Everything needed to print report cards: school, exam, class means and each learner's results. */
+examsRouter.get(
+  "/:examId/report-cards",
+  requireRole("SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER", "HOD", "TEACHER"),
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const scope = await scopeFor(req);
+    const [school, results, analysis] = await Promise.all([
+      prisma.school.findUnique({ where: { id: schoolId }, select: { name: true, county: true } }),
+      computeExamResults(schoolId, req.params.examId, scope),
+      computeSubjectAnalysis(schoolId, req.params.examId, scope),
+    ]);
+    if (!results || !analysis || !school) return res.status(404).json({ error: "Exam not found" });
+    if (results.exam.status === "DRAFT" || results.exam.status === "OPEN") {
+      return res.status(409).json({ error: "Report cards are available once marking has started" });
+    }
+    res.json({ school, ...results, classMeans: analysis.subjects });
   }),
 );

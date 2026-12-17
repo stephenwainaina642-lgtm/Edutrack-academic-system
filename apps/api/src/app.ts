@@ -3,6 +3,8 @@ import express from "express";
 import helmet from "helmet";
 import { config } from "./config.js";
 import { authenticate } from "./middleware/auth.js";
+import { analyticsRouter } from "./routes/analytics.js";
+import { setupRouter } from "./routes/setup.js";
 import { errorHandler } from "./middleware/error.js";
 import { authRouter } from "./routes/auth.js";
 import { dashboardRouter } from "./routes/dashboard.js";
@@ -26,6 +28,8 @@ export function createApp() {
   app.use("/api/exams", examsRouter);
   app.use("/api/marks", marksRouter);
   app.use("/api/reports", reportsRouter);
+  app.use("/api/setup", setupRouter);
+  app.use("/api/analytics", analyticsRouter);
 
   app.use(errorHandler);
   return app;

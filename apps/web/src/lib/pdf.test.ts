@@ -1,0 +1,87 @@
+import { writeFileSync } from "node:fs";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReportCardsResponse, StudentResult, SubjectCell } from "./types";
+
+const saved: { name: string; blob: Blob }[] = [];
+vi.mock("./download", () => ({
+  downloadBlob: (name: string, blob: Blob) => saved.push({ name, blob }),
+  safeFilename: (s: string) => s.replace(/[^A-Za-z0-9 ._-]/g, "").trim(),
+}));
+
+const { downloadReportCards, downloadExamSummary } = await import("./pdf");
+
+function cell(subject: string, code: string, score: number | null, status: SubjectCell["status"] = "PRESENT"): SubjectCell {
+  const percent = score;
+  const grade = percent === null ? null : percent >= 75 ? "A-" : percent >= 50 ? "C" : "D";
+  return { subject, code, status, score, maxMarks: 100, percent, grade, points: percent === null ? null : percent >= 75 ? 11 : percent >= 50 ? 6 : 3, descriptor: null, rank: percent === null ? null : 1 };
+}
+
+function student(n: number, kind: "kcse" | "cbc"): StudentResult {
+  const subjects = [cell("Mathematics", "121", 60 + n), cell("English", "101", 80 - n), cell("Biology", "231", null, n % 2 ? "ABSENT" : "EXEMPT")];
+  return {
+    studentId: `s${n}`,
+    admissionNumber: `10${n}`,
+    name: `Learner Number${n}`,
+    stream: "Form 1 East",
+    subjects: kind === "cbc" ? subjects.map((s) => ({ ...s, descriptor: s.percent === null ? null : "Meeting Expectations" })) : subjects,
+    meanPercent: 70,
+    meanGrade: kind === "cbc" ? "ME" : "B+",
+    meanDescriptor: null,
+    totalPoints: 17,
+    rank: kind === "cbc" ? null : n,
+  };
+}
+
+function data(kind: "kcse" | "cbc", count: number): ReportCardsResponse {
+  const results = Array.from({ length: count }, (_, i) => student(i + 1, kind));
+  return {
+    school: { name: "Demo Secondary School", county: "Kiambu" },
+    exam: { id: "e1", name: "End of Term 3", status: "PUBLISHED", term: "Term 3", year: "2026", curriculum: kind === "cbc" ? "CBC_CBE" : "KCSE_844", rankingPolicy: kind === "cbc" ? "NONE" : "COMPETITION", scaleName: "Scale" },
+    subjects: [
+      { examSubjectId: "a", subject: "Mathematics", code: "121", maxMarks: 100 },
+      { examSubjectId: "b", subject: "English", code: "101", maxMarks: 100 },
+      { examSubjectId: "c", subject: "Biology", code: "231", maxMarks: 100 },
+    ],
+    summary: { count, mean: 70, highest: 80, lowest: 60, passRate: 1 },
+    results,
+    classMeans: [
+      { subject: "Mathematics", code: "121", count, mean: 62.5, highest: 70, lowest: 55, passRate: 1, distribution: { C: count }, absent: 0, exempt: 0, missing: 0 },
+    ],
+  };
+}
+
+async function text(b: Blob) {
+  return Buffer.from(await b.arrayBuffer()).toString("latin1");
+}
+
+describe("pdf output", () => {
+  beforeEach(() => (saved.length = 0));
+
+  it("makes one page per learner for KCSE report cards", async () => {
+    const d = data("kcse", 3);
+    downloadReportCards(d, d.results, "Form 1 East");
+    expect(saved).toHaveLength(1);
+    const pdf = await text(saved[0].blob);
+    expect(pdf.startsWith("%PDF")).toBe(true);
+    expect((pdf.match(/\/Type\s*\/Page[^s]/g) ?? []).length).toBe(3);
+    if (process.env.EDUTRACK_PDF_OUT) writeFileSync(`${process.env.EDUTRACK_PDF_OUT}/kcse-cards.pdf`, Buffer.from(await saved[0].blob.arrayBuffer()));
+  });
+
+  it("names a single card after the learner", () => {
+    const d = data("kcse", 1);
+    downloadReportCards(d, d.results, "Form 1 East");
+    expect(saved[0].name).toBe("Learner Number1 End of Term 3.pdf");
+  });
+
+  it("builds CBC cards and the exam summary without errors", async () => {
+    const d = data("cbc", 2);
+    downloadReportCards(d, d.results, "Grade 7");
+    downloadExamSummary(d, "Grade 7");
+    expect(saved).toHaveLength(2);
+    expect((await text(saved[1].blob)).startsWith("%PDF")).toBe(true);
+    if (process.env.EDUTRACK_PDF_OUT) {
+      writeFileSync(`${process.env.EDUTRACK_PDF_OUT}/cbc-cards.pdf`, Buffer.from(await saved[0].blob.arrayBuffer()));
+      writeFileSync(`${process.env.EDUTRACK_PDF_OUT}/summary.pdf`, Buffer.from(await saved[1].blob.arrayBuffer()));
+    }
+  });
+});

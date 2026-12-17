@@ -5,6 +5,7 @@ import { audit } from "../lib/audit.js";
 import { asyncHandler } from "../middleware/error.js";
 import { schoolOf } from "../middleware/auth.js";
 import { validateMark } from "../services/grading.js";
+import { studentScope } from "../services/results.js";
 
 export const marksRouter = Router();
 
@@ -22,10 +23,23 @@ marksRouter.get(
     });
     if (!es) return res.status(404).json({ error: "Exam subject not found" });
 
-    const streamId = typeof req.query.streamId === "string" ? req.query.streamId : undefined;
+    const streamId = typeof req.query.streamId === "string" && req.query.streamId ? req.query.streamId : undefined;
+
+    // Teachers only see the learners they teach this subject to.
+    let allowedStreamIds: string[] | null = null;
+    if (req.user!.role === "TEACHER") {
+      const assignments = await prisma.teacherAssignment.findMany({
+        where: { teacherId: req.user!.id, subjectId: es.subjectId },
+        select: { streamId: true },
+      });
+      allowedStreamIds = assignments.map((a) => a.streamId);
+    }
     const students = await prisma.student.findMany({
-      where: { schoolId, active: true, ...(streamId ? { streamId } : {}) },
-      include: { marks: { where: { examSubjectId: es.id } } },
+      where: { schoolId, active: true, ...studentScope({ streamId, allowedStreamIds }) },
+      include: {
+        stream: { include: { classLevel: true } },
+        marks: { where: { examSubjectId: es.id } },
+      },
       orderBy: { lastName: "asc" },
     });
     res.json({
@@ -34,6 +48,7 @@ marksRouter.get(
         studentId: s.id,
         admissionNumber: s.admissionNumber,
         name: `${s.firstName} ${s.lastName}`,
+        stream: `${s.stream.classLevel.name} ${s.stream.name}`,
         score: s.marks[0]?.score ?? null,
         status: s.marks[0]?.status ?? "MISSING",
       })),

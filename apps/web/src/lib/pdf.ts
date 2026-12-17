@@ -1,0 +1,226 @@
+import { jsPDF } from "jspdf";
+import autoTable from "jspdf-autotable";
+import { downloadBlob, safeFilename } from "./download";
+import type { ReportCardsResponse, StudentResult, SubjectCell } from "./types";
+
+const GREEN: [number, number, number] = [31, 111, 80];
+const GREY: [number, number, number] = [102, 112, 133];
+
+function cellText(c: SubjectCell, key: "score" | "percent" | "grade" | "points" | "rank"): string {
+  if (c.status === "ABSENT") return key === "score" ? "ABS" : "";
+  if (c.status === "EXEMPT") return key === "score" ? "EX" : "";
+  if (c.status === "MISSING" || c.percent === null) return key === "score" ? "-" : "";
+  const v = c[key];
+  if (v === null || v === undefined) return "";
+  return String(v);
+}
+
+function remark(mean: number | null): string {
+  if (mean === null) return "No marks have been recorded yet.";
+  if (mean >= 75) return "Excellent performance. Keep up the consistent effort.";
+  if (mean >= 60) return "Good performance. With more focus, higher results are within reach.";
+  if (mean >= 50) return "Satisfactory performance. More effort is needed to improve further.";
+  if (mean >= 35) return "Below expectation. Extra revision and support are recommended.";
+  return "Performance needs urgent attention. Please meet the class teacher to agree on a support plan.";
+}
+
+function lastY(doc: jsPDF): number {
+  return (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 0;
+}
+
+function drawCard(doc: jsPDF, data: ReportCardsResponse, s: StudentResult) {
+  const cbc = data.exam.curriculum === "CBC_CBE";
+  const ranked = data.exam.rankingPolicy !== "NONE";
+  const outOf = data.results.filter((r) => r.rank !== null).length;
+  const w = doc.internal.pageSize.getWidth();
+  const margin = 14;
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(17);
+  doc.setTextColor(...GREEN);
+  doc.text(data.school.name.toUpperCase(), w / 2, 18, { align: "center" });
+  doc.setFontSize(11);
+  doc.setTextColor(30, 36, 48);
+  doc.text(cbc ? "LEARNER PROGRESS REPORT" : "STUDENT REPORT CARD", w / 2, 25, { align: "center" });
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(...GREY);
+  doc.text(`${data.exam.name} · ${data.exam.term} ${data.exam.year}`, w / 2, 31, { align: "center" });
+  doc.setDrawColor(...GREEN);
+  doc.setLineWidth(0.6);
+  doc.line(margin, 35, w - margin, 35);
+
+  doc.setTextColor(30, 36, 48);
+  doc.setFontSize(10.5);
+  const left = [
+    ["Name", s.name],
+    ["Admission no", s.admissionNumber],
+    ["Class", s.stream],
+  ];
+  const right: string[][] = [["Mean score", s.meanPercent === null ? "-" : `${s.meanPercent}%`]];
+  right.push([cbc ? "Overall level" : "Mean grade", s.meanGrade ?? "-"]);
+  if (!cbc) right.push(["Total points", String(s.totalPoints)]);
+  if (ranked) right.push(["Position", s.rank === null ? "-" : `${s.rank} out of ${outOf}`]);
+  left.forEach(([k, v], i) => {
+    doc.setFont("helvetica", "bold");
+    doc.text(`${k}:`, margin, 43 + i * 6);
+    doc.setFont("helvetica", "normal");
+    doc.text(v, margin + 30, 43 + i * 6);
+  });
+  right.forEach(([k, v], i) => {
+    doc.setFont("helvetica", "bold");
+    doc.text(`${k}:`, w / 2 + 8, 43 + i * 6);
+    doc.setFont("helvetica", "normal");
+    doc.text(v, w / 2 + 42, 43 + i * 6);
+  });
+
+  const means = new Map(data.classMeans.map((m) => [m.code, m.mean]));
+  const head = cbc
+    ? [["Learning area", "Score", "%", "Level", "Descriptor", "Class mean %"]]
+    : [["Subject", "Score", "%", "Grade", "Points", ...(ranked ? ["Position"] : []), "Class mean %"]];
+  const body = s.subjects.map((c) => {
+    const mean = means.get(c.code);
+    const cm = mean === null || mean === undefined ? "" : mean.toFixed(1);
+    const score = c.status === "PRESENT" ? `${cellText(c, "score")}/${c.maxMarks}` : cellText(c, "score");
+    return cbc
+      ? [c.subject, score, cellText(c, "percent"), cellText(c, "grade"), c.descriptor ?? "", cm]
+      : [c.subject, score, cellText(c, "percent"), cellText(c, "grade"), cellText(c, "points"), ...(ranked ? [cellText(c, "rank")] : []), cm];
+  });
+
+  autoTable(doc, {
+    startY: 43 + Math.max(left.length, right.length) * 6 + 4,
+    head,
+    body,
+    theme: "grid",
+    styles: { fontSize: 9.5, cellPadding: 2.2, textColor: [30, 36, 48] },
+    headStyles: { fillColor: GREEN, textColor: 255 },
+    columnStyles: cbc ? { 4: { cellWidth: 52 } } : {},
+    margin: { left: margin, right: margin },
+  });
+
+  let y = lastY(doc) + 8;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.text("Performance summary", margin, y);
+  doc.setFont("helvetica", "normal");
+  const lines = doc.splitTextToSize(remark(s.meanPercent), w - margin * 2) as string[];
+  doc.text(lines, margin, y + 5.5);
+  y += 5.5 + lines.length * 5 + 8;
+
+  doc.setTextColor(...GREY);
+  for (const label of ["Class teacher's remarks", "Principal's remarks"]) {
+    doc.text(`${label}:`, margin, y);
+    doc.line(margin + 42, y, w - margin, y);
+    y += 11;
+  }
+  doc.text("Signature:", margin, y);
+  doc.line(margin + 20, y, margin + 80, y);
+  doc.text("Date:", w / 2 + 8, y);
+  doc.line(w / 2 + 20, y, w - margin, y);
+
+  doc.setFontSize(8);
+  doc.text(
+    `Absent learners show ABS and exempt subjects show EX; neither is counted as zero. Generated by EduTrack on ${new Date().toLocaleDateString("en-GB")}.`,
+    w / 2,
+    doc.internal.pageSize.getHeight() - 10,
+    { align: "center" },
+  );
+}
+
+/** One page per learner. Pass a single learner for one card, or the whole list for a class. */
+export function downloadReportCards(data: ReportCardsResponse, students: StudentResult[], label: string) {
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  students.forEach((s, i) => {
+    if (i > 0) doc.addPage();
+    drawCard(doc, data, s);
+  });
+  const base = students.length === 1 ? `${students[0].name} ${data.exam.name}` : `${label} report cards ${data.exam.name}`;
+  downloadBlob(`${safeFilename(base)}.pdf`, doc.output("blob"));
+}
+
+/** Class list with every learner's results, followed by subject analysis. */
+export function downloadExamSummary(data: ReportCardsResponse, label: string) {
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  const cbc = data.exam.curriculum === "CBC_CBE";
+  const ranked = data.exam.rankingPolicy !== "NONE";
+  const w = doc.internal.pageSize.getWidth();
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(15);
+  doc.setTextColor(...GREEN);
+  doc.text(data.school.name, 14, 15);
+  doc.setFontSize(11);
+  doc.setTextColor(30, 36, 48);
+  doc.text(`${data.exam.name} - ${label}`, 14, 22);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5);
+  doc.setTextColor(...GREY);
+  const sum = data.summary;
+  doc.text(
+    `${data.exam.term} ${data.exam.year} · ${sum.count} learners with results · mean ${sum.mean === null ? "-" : sum.mean.toFixed(1)}% · highest ${sum.highest === null ? "-" : sum.highest.toFixed(1)}% · lowest ${sum.lowest === null ? "-" : sum.lowest.toFixed(1)}%`,
+    14,
+    28,
+  );
+
+  const head = [
+    [
+      ...(ranked ? ["Pos"] : []),
+      "Adm",
+      "Name",
+      ...data.subjects.map((s) => s.code),
+      "Mean %",
+      cbc ? "Level" : "Grade",
+      ...(cbc ? [] : ["Pts"]),
+    ],
+  ];
+  const body = data.results.map((r) => [
+    ...(ranked ? [r.rank === null ? "" : String(r.rank)] : []),
+    r.admissionNumber,
+    r.name,
+    ...r.subjects.map((c) => (c.status === "PRESENT" && c.percent !== null ? `${c.percent} ${c.grade ?? ""}`.trim() : cellText(c, "score"))),
+    r.meanPercent === null ? "" : String(r.meanPercent),
+    r.meanGrade ?? "",
+    ...(cbc ? [] : [String(r.totalPoints)]),
+  ]);
+
+  autoTable(doc, {
+    startY: 32,
+    head,
+    body,
+    theme: "grid",
+    styles: { fontSize: 7.5, cellPadding: 1.4, textColor: [30, 36, 48] },
+    headStyles: { fillColor: GREEN, textColor: 255 },
+    margin: { left: 14, right: 14 },
+  });
+
+  doc.addPage();
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(13);
+  doc.setTextColor(30, 36, 48);
+  doc.text("Subject analysis", 14, 16);
+  autoTable(doc, {
+    startY: 21,
+    head: [["Subject", "Learners", "Mean %", "Highest %", "Lowest %", "Pass rate", "Absent", "Exempt", "Missing"]],
+    body: data.classMeans.map((m) => [
+      `${m.code} ${m.subject}`,
+      String(m.count),
+      m.mean === null ? "" : m.mean.toFixed(1),
+      m.highest === null ? "" : m.highest.toFixed(1),
+      m.lowest === null ? "" : m.lowest.toFixed(1),
+      m.passRate === null ? "" : `${Math.round(m.passRate * 100)}%`,
+      String(m.absent),
+      String(m.exempt),
+      String(m.missing),
+    ]),
+    theme: "grid",
+    styles: { fontSize: 9, cellPadding: 2 },
+    headStyles: { fillColor: GREEN, textColor: 255 },
+    margin: { left: 14, right: 14 },
+    tableWidth: w - 28,
+  });
+  doc.setFontSize(8);
+  doc.setTextColor(...GREY);
+  doc.text("Pass rate counts learners at or above 50%. ABS = absent, EX = exempt, - = not entered.", 14, lastY(doc) + 7);
+
+  downloadBlob(`${safeFilename(`${label} summary ${data.exam.name}`)}.pdf`, doc.output("blob"));
+}

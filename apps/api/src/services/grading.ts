@@ -85,6 +85,7 @@ export interface SubjectResult {
   percent: number | null;
   grade: string | null;
   points: number | null;
+  descriptor: string | null;
 }
 
 export function subjectResult(
@@ -94,10 +95,15 @@ export function subjectResult(
   rounding: RoundingMode,
 ): SubjectResult {
   const p = percentOf(mark);
-  if (p === null) return { percent: null, grade: null, points: null };
+  if (p === null) return { percent: null, grade: null, points: null, descriptor: null };
   const rounded = roundValue(p, decimals, rounding);
   const b = gradeFor(rounded, boundaries);
-  return { percent: rounded, grade: b?.grade ?? null, points: b?.points ?? null };
+  return {
+    percent: rounded,
+    grade: b?.grade ?? null,
+    points: b?.points ?? null,
+    descriptor: b?.descriptor ?? null,
+  };
 }
 
 /** Weighted mean percentage across subjects; ignores subjects that do not count. */

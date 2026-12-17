@@ -1,0 +1,45 @@
+import { NavLink, Outlet } from "react-router-dom";
+import { useAuth, type Role } from "../lib/auth";
+
+const MANAGERS: Role[] = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER"];
+const ADMINS: Role[] = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL"];
+
+const LINKS: { to: string; label: string; roles?: Role[] }[] = [
+  { to: "/", label: "Overview" },
+  { to: "/marks", label: "Marks" },
+  { to: "/results", label: "Results" },
+  { to: "/insights", label: "Insights" },
+  { to: "/exams", label: "Exams", roles: MANAGERS },
+  { to: "/students", label: "Students", roles: MANAGERS },
+  { to: "/setup", label: "Setup", roles: ADMINS },
+  { to: "/reports", label: "Reports" },
+];
+
+export function Layout() {
+  const { user, logout } = useAuth();
+  const links = LINKS.filter((l) => !l.roles || (user && l.roles.includes(user.role)));
+  return (
+    <div className="shell">
+      <header>
+        <strong>EduTrack</strong>
+        <nav className="nav">
+          {links.map((l) => (
+            <NavLink key={l.to} to={l.to} end={l.to === "/"} className={({ isActive }) => (isActive ? "active" : "")}>
+              {l.label}
+            </NavLink>
+          ))}
+        </nav>
+        <span className="spacer" />
+        <span className="muted who">
+          {user?.firstName} {user?.lastName} · {user?.role.replace(/_/g, " ").toLowerCase()}
+        </span>
+        <button className="ghost" onClick={logout}>
+          Sign out
+        </button>
+      </header>
+      <main className="content">
+        <Outlet />
+      </main>
+    </div>
+  );
+}
