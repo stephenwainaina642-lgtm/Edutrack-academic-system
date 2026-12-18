@@ -14,6 +14,7 @@ async function main() {
     create: { name: "Demo Secondary School", code: "DEMO001", county: "Kiambu", curriculum: "KCSE_844" },
   });
 
+  // Development convenience only. For a real deployment use `npm run create-superadmin` instead.
   await prisma.user.upsert({
     where: { email: "superadmin@edutrack.local" },
     update: {},

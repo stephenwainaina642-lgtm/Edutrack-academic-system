@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useAuth } from "../lib/auth";
 
 export function Login() {
-  const { login } = useAuth();
+  const { login, notice } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +34,7 @@ export function Login() {
           Password
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </label>
-        {error && <p className="error">{error}</p>}
+        {(error || notice) && <p className="error">{error ?? notice}</p>}
         <button disabled={busy}>{busy ? "Signing in..." : "Sign in"}</button>
       </form>
     </main>

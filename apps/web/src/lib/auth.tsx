@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, getToken, setToken } from "./api";
+import { api, getToken, setSessionEndedHandler, setToken } from "./api";
 
 export type Role = "SUPER_ADMIN" | "SCHOOL_ADMIN" | "PRINCIPAL" | "HOD" | "EXAM_OFFICER" | "TEACHER";
 
@@ -10,11 +10,16 @@ export interface User {
   email: string;
   role: Role;
   schoolId: string | null;
+  mustChangePassword?: boolean;
+  school?: { name: string; curriculum: "KCSE_844" | "CBC_CBE" } | null;
 }
 
 interface AuthState {
   user: User | null;
   loading: boolean;
+  /** Why the last session ended, such as a suspended school. Shown on the sign-in page. */
+  notice: string | null;
+  refresh: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
 }
@@ -24,6 +29,21 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSessionEndedHandler((message) => {
+      setToken(null);
+      setUser(null);
+      setNotice(message);
+    });
+    return () => setSessionEndedHandler(null);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const r = await api<{ user: User }>("/auth/me");
+    setUser(r.user);
+  }, []);
 
   useEffect(() => {
     if (!getToken()) {
@@ -32,7 +52,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     api<{ user: User }>("/auth/me")
       .then((r) => setUser(r.user))
-      .catch(() => setToken(null))
+      .catch((e: unknown) => {
+        setToken(null);
+        if (e instanceof Error && (e as { code?: string }).code === "SCHOOL_SUSPENDED") setNotice(e.message);
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -42,15 +65,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify({ email, password }),
     });
     setToken(r.token);
+    setNotice(null);
     setUser(r.user);
   }, []);
 
   const logout = useCallback(() => {
     setToken(null);
     setUser(null);
+    setNotice(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, loading, login, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, notice, refresh, login, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthState {

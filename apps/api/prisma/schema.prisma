@@ -10,6 +10,11 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum SchoolStatus {
+  ACTIVE
+  SUSPENDED
+}
+
 enum Role {
   SUPER_ADMIN
   SCHOOL_ADMIN
@@ -80,6 +85,12 @@ model School {
   county     String?
   createdAt  DateTime   @default(now())
 
+  // Platform administration: a suspended school's users cannot sign in or use the API.
+  status          SchoolStatus @default(ACTIVE)
+  suspendedReason String?
+  contactEmail    String?
+  contactPhone    String?
+
   users           User[]
   departments     Department[]
   academicYears   AcademicYear[]
@@ -104,6 +115,9 @@ model User {
   lastName     String
   role         Role
   active       Boolean  @default(true)
+  // Set for accounts created with a temporary password; cleared when the user chooses their own.
+  mustChangePassword Boolean   @default(false)
+  lastLoginAt        DateTime?
   departmentId String?
   department   Department? @relation(fields: [departmentId], references: [id])
   createdAt    DateTime @default(now())

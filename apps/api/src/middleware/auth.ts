@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { config } from "../config.js";
+import { prisma } from "../lib/prisma.js";
 
 export type Role = "SUPER_ADMIN" | "SCHOOL_ADMIN" | "PRINCIPAL" | "HOD" | "EXAM_OFFICER" | "TEACHER";
 
@@ -23,18 +24,60 @@ export function signToken(user: AuthUser): string {
   return jwt.sign(user, config.jwtSecret, { expiresIn: config.jwtExpiresIn } as jwt.SignOptions);
 }
 
-export function authenticate(req: Request, res: Response, next: NextFunction) {
+/**
+ * Checks the token and then the account itself on every request, so deactivating a user or
+ * suspending a school takes effect immediately instead of when the token expires. Role and
+ * school come from the database, not the token.
+ */
+async function verify(req: Request, res: Response, next: NextFunction, allowPasswordChange: boolean) {
   const header = req.headers.authorization;
   if (!header?.startsWith("Bearer ")) {
     return res.status(401).json({ error: "Authentication required" });
   }
+  let tokenUserId: string;
   try {
-    const payload = jwt.verify(header.slice(7), config.jwtSecret) as AuthUser;
-    req.user = { id: payload.id, role: payload.role, schoolId: payload.schoolId };
-    next();
+    tokenUserId = (jwt.verify(header.slice(7), config.jwtSecret) as AuthUser).id;
   } catch {
-    res.status(401).json({ error: "Invalid or expired token" });
+    return res.status(401).json({ error: "Invalid or expired token" });
   }
+
+  const user = await prisma.user.findUnique({
+    where: { id: tokenUserId },
+    select: {
+      id: true,
+      role: true,
+      schoolId: true,
+      active: true,
+      mustChangePassword: true,
+      school: { select: { status: true } },
+    },
+  });
+  if (!user || !user.active) {
+    return res.status(401).json({ error: "This account is no longer active", code: "ACCOUNT_INACTIVE" });
+  }
+  if (user.school?.status === "SUSPENDED") {
+    return res.status(403).json({
+      error: "This school's EduTrack account is suspended. Please contact EduTrack support.",
+      code: "SCHOOL_SUSPENDED",
+    });
+  }
+  if (user.mustChangePassword && !allowPasswordChange) {
+    return res.status(403).json({
+      error: "Please choose a new password before continuing.",
+      code: "PASSWORD_CHANGE_REQUIRED",
+    });
+  }
+  req.user = { id: user.id, role: user.role, schoolId: user.schoolId };
+  next();
+}
+
+export function authenticate(req: Request, res: Response, next: NextFunction) {
+  verify(req, res, next, false).catch(next);
+}
+
+/** For the few routes a user with a temporary password may still call (who am I, change password). */
+export function authenticateAllowingPasswordChange(req: Request, res: Response, next: NextFunction) {
+  verify(req, res, next, true).catch(next);
 }
 
 export function requireRole(...roles: Role[]) {

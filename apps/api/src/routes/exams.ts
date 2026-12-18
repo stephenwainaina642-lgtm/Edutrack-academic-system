@@ -84,6 +84,14 @@ examsRouter.post(
     ]);
     if (!term || !scale) return res.status(400).json({ error: "Term or grade scale not found" });
 
+    // Every subject must belong to this school, and appear only once.
+    const subjectIds = data.subjects.map((s) => s.subjectId);
+    if (new Set(subjectIds).size !== subjectIds.length) {
+      return res.status(400).json({ error: "A subject can only be added to an exam once" });
+    }
+    const ownSubjects = await prisma.subject.count({ where: { schoolId, id: { in: subjectIds } } });
+    if (ownSubjects !== subjectIds.length) return res.status(400).json({ error: "One or more subjects were not found in this school" });
+
     const exam = await prisma.exam.create({
       data: {
         schoolId,

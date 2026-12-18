@@ -76,6 +76,29 @@ Results can be sent to guardians from the Results page for **published** exams. 
 
 Guardian phone numbers are accepted as `07xx`, `01xx`, `+254...` or `254...`. Only send to the contacts the school holds for each learner, and only results the school has published. Follow the Kenya Data Protection Act: tell guardians how their contact details are used and give them a way to opt out.
 
+## Onboarding schools (platform console)
+
+EduTrack is multi-school. Each school's data is separate, and every request is checked against the signed-in user's school.
+
+**1. Create a platform administrator** (the person who runs EduTrack, not tied to any school). On a real deployment, use this and skip `db:seed`:
+
+```bash
+SUPERADMIN_EMAIL=you@example.com SUPERADMIN_PASSWORD='a long password' npm run create-superadmin -w apps/api
+```
+
+The demo seed also creates `superadmin@edutrack.local` with a well-known password. Use it for development only.
+
+**2. Sign in and open Platform.** Choose **Onboard a school**: school name, curriculum (8-4-4 or CBC/CBE), county, contact details and the first administrator. EduTrack creates the school with its classes (Forms 1 to 4 or Grades 7 to 9), subjects and departments, a grade scale and this year's three terms, then shows a temporary password once. Send it to the school privately.
+
+**3. The school administrator** signs in, chooses their own password, and follows the **Get your school started** checklist on the overview: add streams, staff, assignments, learners, then the first exam. Staff accounts they create also get temporary passwords.
+
+**Suspending a school** blocks everyone at that school immediately, including people already signed in. Reactivating restores access. **Reset password** is available per administrator under Admin access, and per staff member for a school administrator under Setup, Staff.
+
+Notes:
+- A sign-in email belongs to one school, so a person cannot hold accounts at two schools with the same email.
+- After 10 failed sign-ins for one email from one address, further attempts are blocked for up to 15 minutes. This count is held in memory, so use a shared store if you run more than one API server.
+- Default term dates are typical for Kenya and differ each year, so the school adjusts them in Setup.
+
 ## Roles
 
 | Role | Can do |
@@ -105,4 +128,5 @@ Guardian phone numbers are accepted as `07xx`, `01xx`, `+254...` or `254...`. On
 2. Promotion of learners to the next class at year end
 3. Notifications screen
 4. Optional AI-assisted insights, read-only over authorised data and never changing marks
-5. Multi-school onboarding and super admin console
+5. Self-service school sign-up, billing and plans
+6. Staff import from Excel and a per-school audit log screen

@@ -18,7 +18,11 @@ const LINKS: { to: string; label: string; roles?: Role[] }[] = [
 
 export function Layout() {
   const { user, logout } = useAuth();
-  const links = LINKS.filter((l) => !l.roles || (user && l.roles.includes(user.role)));
+  // Platform administrators are not part of any school, so they only get the platform console.
+  const links =
+    user?.role === "SUPER_ADMIN"
+      ? [{ to: "/platform", label: "Platform" }]
+      : LINKS.filter((l) => !l.roles || (user && l.roles.includes(user.role)));
   return (
     <div className="shell">
       <header>
@@ -31,9 +35,9 @@ export function Layout() {
           ))}
         </nav>
         <span className="spacer" />
-        <span className="muted who">
+        <NavLink to="/account" className="muted who">
           {user?.firstName} {user?.lastName} · {user?.role.replace(/_/g, " ").toLowerCase()}
-        </span>
+        </NavLink>
         <button className="ghost" onClick={logout}>
           Sign out
         </button>

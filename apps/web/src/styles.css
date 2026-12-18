@@ -157,3 +157,15 @@ table.results td, table.results th { padding: 7px 8px; }
 .field.inline { display: flex; align-items: center; gap: 8px; }
 .sample { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; }
 .sample pre { margin: 0; white-space: pre-wrap; font: inherit; font-size: 14px; }
+
+/* ---- Onboarding ---- */
+.checklist { margin-bottom: 16px; }
+.checklist ol.plain { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.step { display: flex; gap: 10px; align-items: baseline; }
+.step-mark { width: 18px; text-align: center; color: var(--muted, #98a2b3); }
+.step.done .step-mark { color: var(--ok, #067647); }
+.step.done { color: var(--muted, #98a2b3); text-decoration: line-through; text-decoration-color: transparent; }
+.step.next { font-weight: 600; }
+.credentials { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: rgba(255,255,255,0.06); padding: 10px 12px; border-radius: 8px; margin: 8px 0; word-break: break-all; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: rgba(6,118,71,0.18); color: #6ce9a6; }
+.badge.warn { background: rgba(217,45,32,0.18); color: #fda29b; }

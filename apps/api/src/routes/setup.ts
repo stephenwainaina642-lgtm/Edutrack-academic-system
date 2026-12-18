@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
+import { generateTempPassword } from "../services/schoolDefaults.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf } from "../middleware/auth.js";
 import { CBE_DEFAULT_BOUNDARIES, KCSE_DEFAULT_BOUNDARIES } from "../services/grading.js";
@@ -163,7 +164,8 @@ const teacherSchema = z.object({
   email: z.string().email(),
   firstName: z.string().min(1),
   lastName: z.string().min(1),
-  password: z.string().min(8, "Temporary password must be at least 8 characters"),
+  // Leave blank and a temporary password is generated and shown once.
+  password: z.string().min(8, "Temporary password must be at least 8 characters").optional().or(z.literal("")),
   role: z.enum(["TEACHER", "HOD", "EXAM_OFFICER", "PRINCIPAL", "SCHOOL_ADMIN"]).default("TEACHER"),
   departmentId: z.string().optional().nullable(),
 });
@@ -179,6 +181,7 @@ setupRouter.post(
     if (await prisma.user.findUnique({ where: { email } })) {
       return res.status(409).json({ error: "A user with that email already exists" });
     }
+    const temporaryPassword = data.password || generateTempPassword();
     const user = await prisma.user.create({
       data: {
         email,
@@ -187,12 +190,13 @@ setupRouter.post(
         role: data.role,
         departmentId: data.departmentId || null,
         schoolId,
-        passwordHash: await bcrypt.hash(data.password, 10),
+        passwordHash: await bcrypt.hash(temporaryPassword, 10),
+        mustChangePassword: true,
       },
       select: { id: true, email: true, firstName: true, lastName: true, role: true, active: true },
     });
     await audit({ schoolId, userId: req.user!.id, action: "user.create", entity: "User", entityId: user.id });
-    res.status(201).json({ user });
+    res.status(201).json({ user, temporaryPassword });
   }),
 );
 
@@ -213,6 +217,26 @@ setupRouter.patch(
     });
     await audit({ schoolId, userId: req.user!.id, action: active ? "user.activate" : "user.deactivate", entity: "User", entityId: found.id });
     res.json({ user });
+  }),
+);
+
+/** Gives a colleague a new temporary password (they must change it at their next sign-in). */
+setupRouter.post(
+  "/teachers/:id/reset-password",
+  admin,
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const found = await prisma.user.findFirst({ where: { id: req.params.id, schoolId } });
+    if (!found) return res.status(404).json({ error: "User not found" });
+    if (found.id === req.user!.id) return res.status(400).json({ error: "Use Change password for your own account" });
+    const temporaryPassword = generateTempPassword();
+    await prisma.user.update({
+      where: { id: found.id },
+      data: { passwordHash: await bcrypt.hash(temporaryPassword, 10), mustChangePassword: true },
+    });
+    await audit({ schoolId, userId: req.user!.id, action: "user.reset_password", entity: "User", entityId: found.id });
+    res.json({ email: found.email, temporaryPassword });
   }),
 );
 

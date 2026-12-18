@@ -1,4 +1,6 @@
+import { Checklist } from "../components/Checklist";
 import { Notice, Tile } from "../components/ui";
+import { useAuth } from "../lib/auth";
 import { useFetch } from "../lib/hooks";
 
 interface DashboardData {
@@ -11,10 +13,13 @@ interface DashboardData {
 }
 
 export function Dashboard() {
+  const { user } = useAuth();
   const { data, error } = useFetch<DashboardData>("/dashboard");
+  const canSetUp = user?.role === "SCHOOL_ADMIN" || user?.role === "PRINCIPAL";
   return (
     <>
-      <h2>Overview</h2>
+      <h2>{user?.school?.name ?? "Overview"}</h2>
+      {canSetUp && <Checklist />}
       {error && <Notice>{error}</Notice>}
       {data && (
         <>

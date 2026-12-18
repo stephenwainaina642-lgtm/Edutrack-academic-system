@@ -1,0 +1,200 @@
+import { Router } from "express";
+import bcrypt from "bcryptjs";
+import { z } from "zod";
+import { prisma } from "../lib/prisma.js";
+import { audit } from "../lib/audit.js";
+import { asyncHandler } from "../middleware/error.js";
+import { requireRole } from "../middleware/auth.js";
+import { provisionSchool } from "../services/onboarding.js";
+import { SCHOOL_CODE_PATTERN, generateTempPassword, makeSchoolCode } from "../services/schoolDefaults.js";
+
+/** Platform administration for the people who run EduTrack. Only SUPER_ADMIN gets past this. */
+export const platformRouter = Router();
+platformRouter.use(requireRole());
+
+function isUniqueViolation(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002";
+}
+
+platformRouter.get(
+  "/stats",
+  asyncHandler(async (_req, res) => {
+    const [active, suspended, students, staff, publishedExams] = await Promise.all([
+      prisma.school.count({ where: { status: "ACTIVE" } }),
+      prisma.school.count({ where: { status: "SUSPENDED" } }),
+      prisma.student.count({ where: { active: true } }),
+      prisma.user.count({ where: { schoolId: { not: null }, active: true } }),
+      prisma.exam.count({ where: { status: { in: ["PUBLISHED", "CLOSED"] } } }),
+    ]);
+    res.json({ activeSchools: active, suspendedSchools: suspended, students, staff, publishedExams });
+  }),
+);
+
+platformRouter.get(
+  "/schools",
+  asyncHandler(async (_req, res) => {
+    const [schools, logins] = await Promise.all([
+      prisma.school.findMany({
+        orderBy: { createdAt: "desc" },
+        include: { _count: { select: { students: true, users: true, exams: true } } },
+      }),
+      prisma.user.groupBy({ by: ["schoolId"], where: { schoolId: { not: null } }, _max: { lastLoginAt: true } }),
+    ]);
+    const lastLogin = new Map(logins.map((l) => [l.schoolId, l._max.lastLoginAt]));
+    res.json({
+      schools: schools.map((s) => ({
+        id: s.id,
+        name: s.name,
+        code: s.code,
+        county: s.county,
+        curriculum: s.curriculum,
+        status: s.status,
+        suspendedReason: s.suspendedReason,
+        contactEmail: s.contactEmail,
+        contactPhone: s.contactPhone,
+        createdAt: s.createdAt,
+        students: s._count.students,
+        staff: s._count.users,
+        exams: s._count.exams,
+        lastLoginAt: lastLogin.get(s.id) ?? null,
+      })),
+    });
+  }),
+);
+
+const createSchema = z.object({
+  name: z.string().trim().min(3, "Enter the school's full name"),
+  code: z.string().trim().toUpperCase().regex(SCHOOL_CODE_PATTERN, "Use 3 to 12 letters, numbers or dashes").optional().or(z.literal("")),
+  county: z.string().trim().optional(),
+  curriculum: z.enum(["KCSE_844", "CBC_CBE"]),
+  contactEmail: z.string().trim().email().optional().or(z.literal("")),
+  contactPhone: z.string().trim().optional(),
+  year: z.number().int().min(2020).max(2100).optional(),
+  admin: z.object({
+    firstName: z.string().trim().min(1),
+    lastName: z.string().trim().min(1),
+    email: z.string().trim().email().toLowerCase(),
+  }),
+});
+
+/** Creates a school with its defaults and a first administrator. The temporary password is returned once. */
+platformRouter.post(
+  "/schools",
+  asyncHandler(async (req, res) => {
+    const data = createSchema.parse(req.body);
+    if (await prisma.user.findUnique({ where: { email: data.admin.email } })) {
+      return res.status(409).json({ error: "A user with that email already exists" });
+    }
+
+    let code = data.code || "";
+    if (code) {
+      if (await prisma.school.findUnique({ where: { code } })) {
+        return res.status(409).json({ error: "That school code is already in use" });
+      }
+    } else {
+      for (let i = 0; i < 10 && !code; i++) {
+        const candidate = makeSchoolCode(data.name);
+        if (!(await prisma.school.findUnique({ where: { code: candidate } }))) code = candidate;
+      }
+      if (!code) return res.status(500).json({ error: "Could not generate a unique school code. Enter one yourself." });
+    }
+
+    const temporaryPassword = generateTempPassword();
+    const passwordHash = await bcrypt.hash(temporaryPassword, 10);
+    try {
+      const { school, admin } = await prisma.$transaction(
+        (tx) =>
+          provisionSchool(tx, {
+            name: data.name,
+            code,
+            county: data.county,
+            curriculum: data.curriculum,
+            contactEmail: data.contactEmail,
+            contactPhone: data.contactPhone,
+            year: data.year ?? new Date().getFullYear(),
+            admin: { ...data.admin, passwordHash },
+          }),
+        { timeout: 30_000, maxWait: 10_000 },
+      );
+      await audit({ schoolId: school.id, userId: req.user!.id, action: "school.create", entity: "School", entityId: school.id, metadata: { code } });
+      res.status(201).json({
+        school: { id: school.id, name: school.name, code: school.code, curriculum: school.curriculum },
+        admin,
+        temporaryPassword,
+      });
+    } catch (e) {
+      if (isUniqueViolation(e)) return res.status(409).json({ error: "That school code or admin email is already in use" });
+      throw e;
+    }
+  }),
+);
+
+const updateSchema = z.object({
+  status: z.enum(["ACTIVE", "SUSPENDED"]).optional(),
+  suspendedReason: z.string().trim().max(300).optional(),
+  name: z.string().trim().min(3).optional(),
+  county: z.string().trim().optional(),
+  contactEmail: z.string().trim().email().optional().or(z.literal("")),
+  contactPhone: z.string().trim().optional(),
+});
+
+platformRouter.patch(
+  "/schools/:id",
+  asyncHandler(async (req, res) => {
+    const data = updateSchema.parse(req.body);
+    const found = await prisma.school.findUnique({ where: { id: req.params.id } });
+    if (!found) return res.status(404).json({ error: "School not found" });
+    const school = await prisma.school.update({
+      where: { id: found.id },
+      data: {
+        ...(data.name !== undefined ? { name: data.name } : {}),
+        ...(data.county !== undefined ? { county: data.county || null } : {}),
+        ...(data.contactEmail !== undefined ? { contactEmail: data.contactEmail || null } : {}),
+        ...(data.contactPhone !== undefined ? { contactPhone: data.contactPhone || null } : {}),
+        ...(data.status !== undefined
+          ? { status: data.status, suspendedReason: data.status === "SUSPENDED" ? data.suspendedReason || null : null }
+          : {}),
+      },
+      select: { id: true, name: true, status: true, suspendedReason: true },
+    });
+    if (data.status && data.status !== found.status) {
+      await audit({
+        schoolId: school.id,
+        userId: req.user!.id,
+        action: data.status === "SUSPENDED" ? "school.suspend" : "school.reactivate",
+        entity: "School",
+        entityId: school.id,
+        metadata: { reason: data.suspendedReason ?? null },
+      });
+    }
+    res.json({ school });
+  }),
+);
+
+/** The people who can run a school, so support can reset one of their passwords. */
+platformRouter.get(
+  "/schools/:id/admins",
+  asyncHandler(async (req, res) => {
+    const users = await prisma.user.findMany({
+      where: { schoolId: req.params.id, role: { in: ["SCHOOL_ADMIN", "PRINCIPAL"] } },
+      select: { id: true, email: true, firstName: true, lastName: true, role: true, active: true, mustChangePassword: true, lastLoginAt: true },
+      orderBy: { createdAt: "asc" },
+    });
+    res.json({ users });
+  }),
+);
+
+platformRouter.post(
+  "/users/:id/reset-password",
+  asyncHandler(async (req, res) => {
+    const user = await prisma.user.findFirst({ where: { id: req.params.id, schoolId: { not: null }, role: { not: "SUPER_ADMIN" } } });
+    if (!user) return res.status(404).json({ error: "User not found" });
+    const temporaryPassword = generateTempPassword();
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: await bcrypt.hash(temporaryPassword, 10), mustChangePassword: true },
+    });
+    await audit({ schoolId: user.schoolId, userId: req.user!.id, action: "user.reset_password", entity: "User", entityId: user.id });
+    res.json({ email: user.email, temporaryPassword });
+  }),
+);

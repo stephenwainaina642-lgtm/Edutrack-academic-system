@@ -323,13 +323,31 @@ function Staff({ s, reload }: SectionProps) {
   const { msg, run } = useAction(reload);
   const [f, setF] = useState({ firstName: "", lastName: "", email: "", password: "", role: "TEACHER" });
   const [a, setA] = useState({ teacherId: "", subjectId: "", streamId: "" });
+  const [creds, setCreds] = useState<{ email: string; password: string } | null>(null);
   const streams = s.classLevels.flatMap((c) => c.streams.map((x) => ({ id: x.id, label: `${c.name} ${x.name}` })));
   const teachers = s.staff.filter((x) => x.active && (x.role === "TEACHER" || x.role === "HOD" || x.role === "EXAM_OFFICER"));
 
   const add = async (e: FormEvent) => {
     e.preventDefault();
-    if (await run(() => post("/setup/teachers", { ...f, email: f.email.trim() }), "Account created. Share the temporary password privately.")) {
+    setCreds(null);
+    try {
+      const r = await api<{ temporaryPassword: string }>("/setup/teachers", { method: "POST", body: JSON.stringify({ ...f, email: f.email.trim() }) });
+      setCreds({ email: f.email.trim(), password: r.temporaryPassword });
       setF({ ...f, firstName: "", lastName: "", email: "", password: "" });
+      reload();
+    } catch (err) {
+      setCreds(null);
+      await run(() => Promise.reject(err), "");
+    }
+  };
+  const resetPassword = async (m: { id: string; email: string }) => {
+    if (!window.confirm(`Reset the password for ${m.email}? Their current password stops working.`)) return;
+    setCreds(null);
+    try {
+      const r = await api<{ email: string; temporaryPassword: string }>(`/setup/teachers/${m.id}/reset-password`, { method: "POST" });
+      setCreds({ email: r.email, password: r.temporaryPassword });
+    } catch (err) {
+      await run(() => Promise.reject(err), "");
     }
   };
   const assign = async (e: FormEvent) => {
@@ -342,6 +360,16 @@ function Staff({ s, reload }: SectionProps) {
 
   return (
     <>
+      {creds && (
+        <Notice kind="ok">
+          <strong>Sign-in details for {creds.email}</strong>
+          <div className="credentials">Temporary password: {creds.password}</div>
+          <p className="small">Shown only now. Send it privately. They will choose their own password at first sign-in.</p>
+          <button className="ghost" onClick={() => setCreds(null)}>
+            Done
+          </button>
+        </Notice>
+      )}
       <div className="split">
         <form className="panel" onSubmit={add}>
           <strong>Add a staff account</strong>
@@ -354,8 +382,8 @@ function Staff({ s, reload }: SectionProps) {
           <Field label="Email">
             <input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
           </Field>
-          <Field label="Temporary password (8+ characters)">
-            <input type="text" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} minLength={8} required autoComplete="off" />
+          <Field label="Temporary password (leave blank to generate one)">
+            <input type="text" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} minLength={8} autoComplete="off" />
           </Field>
           <Field label="Role">
             <select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>
@@ -442,6 +470,9 @@ function Staff({ s, reload }: SectionProps) {
                     onClick={() => void run(() => api(`/setup/teachers/${m.id}`, { method: "PATCH", body: JSON.stringify({ active: !m.active }) }), m.active ? "Account deactivated." : "Account reactivated.")}
                   >
                     {m.active ? "Deactivate" : "Reactivate"}
+                  </button>{" "}
+                  <button className="link" onClick={() => void resetPassword(m)}>
+                    Reset password
                   </button>
                 </td>
               </tr>
