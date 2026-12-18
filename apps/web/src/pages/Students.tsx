@@ -5,7 +5,7 @@ import { useAuth } from "../lib/auth";
 import { downloadCsv } from "../lib/download";
 import { errorMessage, useFetch, useSetup } from "../lib/hooks";
 import { parseCsv, toCsv } from "../lib/marksImport";
-import type { StudentListItem } from "../lib/types";
+import type { StudentListItem, StudentRecord } from "../lib/types";
 
 const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
@@ -17,6 +17,7 @@ interface ImportRow {
   className: string;
   streamName: string;
   guardianPhone: string;
+  guardianEmail: string;
 }
 
 /** Reads a learner list from a table whose first row is a header. */
@@ -32,6 +33,7 @@ function parseStudents(table: unknown[][]): { rows: ImportRow[]; error?: string 
     cls: col("class", "classlevel", "form", "grade"),
     stream: col("stream"),
     phone: col("guardianphone", "phone", "parentphone"),
+    email: col("guardianemail", "email", "parentemail"),
   };
   const missing = (
     [["admission", idx.adm], ["firstName", idx.first], ["lastName", idx.last], ["class", idx.cls], ["stream", idx.stream]] as const
@@ -49,6 +51,7 @@ function parseStudents(table: unknown[][]): { rows: ImportRow[]; error?: string 
       className: get(r, idx.cls),
       streamName: get(r, idx.stream),
       guardianPhone: get(r, idx.phone),
+      guardianEmail: get(r, idx.email),
     })),
   };
 }
@@ -66,7 +69,7 @@ export function Students() {
     [setup.data],
   );
 
-  const [form, setForm] = useState({ admissionNumber: "", firstName: "", lastName: "", gender: "", streamId: "", guardianPhone: "" });
+  const [form, setForm] = useState({ admissionNumber: "", firstName: "", lastName: "", gender: "", streamId: "", guardianPhone: "", guardianEmail: "" });
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [importMsg, setImportMsg] = useState<{ created: number; skipped: { row: number; admissionNumber: string; reason: string }[] } | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -84,13 +87,33 @@ export function Students() {
           streamId: form.streamId || streams[0]?.id,
           ...(form.gender ? { gender: form.gender } : {}),
           ...(form.guardianPhone ? { guardianPhone: form.guardianPhone.trim() } : {}),
+          ...(form.guardianEmail ? { guardianEmail: form.guardianEmail.trim() } : {}),
         }),
       });
-      setForm({ ...form, admissionNumber: "", firstName: "", lastName: "", guardianPhone: "" });
+      setForm({ ...form, admissionNumber: "", firstName: "", lastName: "", guardianPhone: "", guardianEmail: "" });
       setMsg({ kind: "ok", text: "Student added." });
       void list.reload();
     } catch (err) {
       setMsg({ kind: "error", text: errorMessage(err) });
+    }
+  }
+
+  const [recordBusy, setRecordBusy] = useState<string | null>(null);
+  async function record(s: StudentListItem) {
+    setRecordBusy(s.id);
+    setMsg(null);
+    try {
+      const rec = await api<StudentRecord>(`/students/${s.id}/record`);
+      if (rec.exams.length === 0) {
+        setMsg({ kind: "error", text: `${s.firstName} ${s.lastName} has no published results yet.` });
+        return;
+      }
+      const { downloadStudentRecord } = await import("../lib/pdf");
+      downloadStudentRecord(rec);
+    } catch (err) {
+      setMsg({ kind: "error", text: errorMessage(err) });
+    } finally {
+      setRecordBusy(null);
     }
   }
 
@@ -170,6 +193,9 @@ export function Students() {
           <Field label="Guardian phone">
             <input value={form.guardianPhone} onChange={(e) => setForm({ ...form, guardianPhone: e.target.value })} />
           </Field>
+          <Field label="Guardian email">
+            <input type="email" value={form.guardianEmail} onChange={(e) => setForm({ ...form, guardianEmail: e.target.value })} />
+          </Field>
           <div className="form-actions">
             <button disabled={streams.length === 0}>Add student</button>
           </div>
@@ -180,7 +206,7 @@ export function Students() {
       <details className="panel">
         <summary>Import from Excel / CSV</summary>
         <p className="muted small">
-          First row must be headers: <code>admission, firstName, lastName, gender, class, stream, guardianPhone</code>. The class and stream
+          First row must be headers: <code>admission, firstName, lastName, gender, class, stream, guardianPhone, guardianEmail</code>. The class and stream
           names must already exist, for example class "Form 1" and stream "East".
         </p>
         <div className="row">
@@ -191,7 +217,7 @@ export function Students() {
           <button
             className="ghost"
             onClick={() =>
-              downloadCsv("students-template.csv", toCsv([["admission", "firstName", "lastName", "gender", "class", "stream", "guardianPhone"], ["1001", "Amina", "Hassan", "F", "Form 1", "East", "0700000000"]]))
+              downloadCsv("students-template.csv", toCsv([["admission", "firstName", "lastName", "gender", "class", "stream", "guardianPhone", "guardianEmail"], ["1001", "Amina", "Hassan", "F", "Form 1", "East", "0700000000", "parent@example.com"]]))
             }
           >
             Download template
@@ -247,7 +273,8 @@ export function Students() {
                 <th>Class</th>
                 <th>Gender</th>
                 <th>Guardian phone</th>
-                {canDelete && <th />}
+                <th>Guardian email</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -262,13 +289,17 @@ export function Students() {
                   </td>
                   <td>{s.gender ?? "–"}</td>
                   <td>{s.guardianPhone ?? "–"}</td>
-                  {canDelete && (
-                    <td>
+                  <td>{s.guardianEmail ?? "–"}</td>
+                  <td>
+                    <button className="link" disabled={recordBusy !== null} onClick={() => void record(s)}>
+                      {recordBusy === s.id ? "..." : "Academic record"}
+                    </button>{" "}
+                    {canDelete && (
                       <button className="link danger" onClick={() => void remove(s)}>
                         Remove
                       </button>
-                    </td>
-                  )}
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

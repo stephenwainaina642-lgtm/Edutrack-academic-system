@@ -115,3 +115,82 @@ describe("summary", () => {
   });
   it("handles empty input", () => expect(summarise([null]).mean).toBeNull());
 });
+
+import { combineComponents, parseComponentDefs } from "./grading.js";
+
+describe("papers and CATs", () => {
+  const defs = [
+    { name: "Paper 1", max: 80, weight: 50 },
+    { name: "CAT", max: 30, weight: 50 },
+  ];
+  const present = (name: string, score: number) => ({ name, score, status: "PRESENT" as const });
+
+  it("combines weighted components onto the subject maximum", () => {
+    // 60/80 = 75%, 24/30 = 80%, equal weights -> 77.5%
+    const r = combineComponents(defs, [present("Paper 1", 60), present("CAT", 24)], 100);
+    expect(r).toEqual({ status: "PRESENT", score: 77.5 });
+  });
+  it("scales to a subject maximum other than 100", () => {
+    expect(combineComponents(defs, [present("Paper 1", 80), present("CAT", 30)], 50).score).toBe(50);
+  });
+  it("respects unequal weights", () => {
+    const d = [
+      { name: "P1", max: 100, weight: 70 },
+      { name: "CAT", max: 100, weight: 30 },
+    ];
+    expect(combineComponents(d, [present("P1", 80), present("CAT", 40)], 100).score).toBe(68);
+  });
+  it("keeps the subject not entered until every component is entered", () => {
+    const r = combineComponents(defs, [present("Paper 1", 60)], 100);
+    expect(r).toEqual({ status: "MISSING", score: null });
+  });
+  it("marks the subject absent when every component is absent", () => {
+    const r = combineComponents(defs, [{ name: "Paper 1", score: null, status: "ABSENT" }, { name: "CAT", score: null, status: "ABSENT" }], 100);
+    expect(r).toEqual({ status: "ABSENT", score: null });
+  });
+  it("rejects a mix of absent and present rather than guessing zero", () => {
+    const r = combineComponents(defs, [present("Paper 1", 60), { name: "CAT", score: null, status: "ABSENT" }], 100);
+    expect(r.error).toMatch(/Enter 0/);
+  });
+  it("accepts an explicit zero as a real score", () => {
+    expect(combineComponents(defs, [present("Paper 1", 0), present("CAT", 0)], 100).score).toBe(0);
+  });
+  it("rejects a component above its own maximum", () => {
+    expect(combineComponents(defs, [present("Paper 1", 81), present("CAT", 10)], 100).error).toMatch(/Paper 1/);
+  });
+  it("rejects unknown component names", () => {
+    expect(combineComponents(defs, [present("Practical", 5)], 100).error).toMatch(/Unknown/);
+  });
+  it("parses stored definitions and drops malformed ones", () => {
+    expect(parseComponentDefs([{ name: "A", max: 10, weight: 1 }, { name: "B", max: -1, weight: 1 }, "x", null])).toEqual([
+      { name: "A", max: 10, weight: 1 },
+    ]);
+    expect(parseComponentDefs(null)).toEqual([]);
+  });
+});
+
+import { scoreStudentExam } from "./grading.js";
+
+describe("scoreStudentExam", () => {
+  const scale = { boundaries: KCSE_DEFAULT_BOUNDARIES, decimals: 0, rounding: "HALF_UP" as const };
+  const m = (subject: string, score: number | null, status: "PRESENT" | "ABSENT" | "EXEMPT" | "MISSING" = "PRESENT") => ({
+    subject,
+    code: subject.slice(0, 3),
+    score,
+    status,
+    maxMarks: 100,
+    weight: 1,
+  });
+  it("grades subjects and computes mean, grade and points", () => {
+    const r = scoreStudentExam([m("Maths", 80), m("English", 60), m("Biology", null, "EXEMPT")], scale);
+    expect(r.meanPercent).toBe(70);
+    expect(r.meanGrade).toBe("B+");
+    expect(r.totalPoints).toBe(12 + 8);
+    expect(r.subjects[2].grade).toBeNull();
+  });
+  it("returns no mean when nothing counts", () => {
+    const r = scoreStudentExam([m("Maths", null, "ABSENT")], scale);
+    expect(r.meanPercent).toBeNull();
+    expect(r.meanGrade).toBeNull();
+  });
+});

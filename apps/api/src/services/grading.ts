@@ -197,3 +197,116 @@ export const CBE_DEFAULT_BOUNDARIES: Boundary[] = [
   { grade: "AE", minPercent: 25, points: 2, descriptor: "Approaching Expectations" },
   { grade: "BE", minPercent: 0, points: 1, descriptor: "Below Expectations" },
 ];
+
+// ---- Papers and CATs --------------------------------------------------------------------------
+
+export interface ComponentDef {
+  name: string;
+  max: number; // maximum for this paper/CAT, e.g. 80
+  weight: number; // relative share of the subject mark, e.g. 0.5 or 50
+}
+
+export interface ComponentEntry {
+  name: string;
+  score: number | null;
+  status: MarkStatus;
+}
+
+export interface CombinedMark {
+  status: MarkStatus;
+  score: number | null; // out of the subject's maxMarks
+  error?: string;
+}
+
+/**
+ * Combines paper/CAT entries into one subject mark.
+ * - Any component not yet entered keeps the subject "not entered" (partial entry is allowed).
+ * - All components present: weighted mean of each component's share, scaled to maxMarks.
+ * - All absent, or all exempt: the subject takes that status.
+ * - A mix of present and absent/exempt is rejected, so the system never decides on its own
+ *   whether an absent paper counts as zero. Enter 0 explicitly if that is the intent.
+ */
+export function combineComponents(defs: ComponentDef[], entries: ComponentEntry[], maxMarks: number): CombinedMark {
+  const byName = new Map(entries.map((e) => [e.name, e]));
+  for (const e of entries) {
+    if (!defs.some((d) => d.name === e.name)) {
+      return { status: "MISSING", score: null, error: `Unknown component "${e.name}"` };
+    }
+  }
+
+  const resolved = defs.map((d) => ({ def: d, entry: byName.get(d.name) ?? { name: d.name, score: null, status: "MISSING" as MarkStatus } }));
+  for (const { def, entry } of resolved) {
+    if (entry.status === "MISSING") continue;
+    const v = validateMark({ score: entry.score, status: entry.status, maxMarks: def.max });
+    if (!v.ok) return { status: "MISSING", score: null, error: `${def.name}: ${v.error}` };
+  }
+
+  if (resolved.some((r) => r.entry.status === "MISSING")) return { status: "MISSING", score: null };
+
+  const statuses = new Set(resolved.map((r) => r.entry.status));
+  if (statuses.size > 1) {
+    return {
+      status: "MISSING",
+      score: null,
+      error: "Some papers are absent or exempt and others have scores. Enter 0 for a paper that should count as zero, or mark every paper the same.",
+    };
+  }
+  const only = [...statuses][0];
+  if (only === "ABSENT" || only === "EXEMPT") return { status: only, score: null };
+
+  const totalWeight = defs.reduce((a, d) => a + d.weight, 0);
+  if (totalWeight <= 0) return { status: "MISSING", score: null, error: "Component weights must add up to more than 0" };
+  const share = resolved.reduce((a, { def, entry }) => a + (def.weight * (entry.score as number)) / def.max, 0) / totalWeight;
+  return { status: "PRESENT", score: Math.round(share * maxMarks * 100) / 100 };
+}
+
+/** Parses the stored components definition from an ExamSubject, ignoring anything malformed. */
+export function parseComponentDefs(raw: unknown): ComponentDef[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ComponentDef[] = [];
+  for (const c of raw) {
+    if (c && typeof c === "object") {
+      const { name, max, weight } = c as Record<string, unknown>;
+      if (typeof name === "string" && typeof max === "number" && max > 0 && typeof weight === "number" && weight > 0) {
+        out.push({ name, max, weight });
+      }
+    }
+  }
+  return out;
+}
+
+// ---- One learner, one exam ----------------------------------------------------------------------
+
+export interface ScaleConfig {
+  boundaries: Boundary[];
+  decimals: number;
+  rounding: RoundingMode;
+}
+
+export interface ExamMarkInput extends MarkInput {
+  subject: string;
+  code: string;
+}
+
+export interface LearnerExamScore {
+  subjects: (ExamMarkInput & SubjectResult)[];
+  meanPercent: number | null;
+  meanGrade: string | null;
+  meanDescriptor: string | null;
+  totalPoints: number;
+}
+
+/** Grades each subject for one learner and works out their mean, mean grade and total points. */
+export function scoreStudentExam(marks: ExamMarkInput[], scale: ScaleConfig): LearnerExamScore {
+  const subjects = marks.map((m) => ({ ...m, ...subjectResult(m, scale.boundaries, scale.decimals, scale.rounding) }));
+  const raw = weightedMeanPercent(marks);
+  const meanPercent = raw === null ? null : roundValue(raw, scale.decimals, scale.rounding);
+  const boundary = meanPercent === null ? null : gradeFor(meanPercent, scale.boundaries);
+  return {
+    subjects,
+    meanPercent,
+    meanGrade: boundary?.grade ?? null,
+    meanDescriptor: boundary?.descriptor ?? null,
+    totalPoints: subjects.reduce((a, s) => a + (s.points ?? 0), 0),
+  };
+}

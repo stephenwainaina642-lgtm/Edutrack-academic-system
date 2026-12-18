@@ -1,4 +1,4 @@
-import type { MarkStatus, SheetRow } from "./types";
+import type { ComponentDef, MarkStatus, SheetRow } from "./types";
 
 /** Minimal CSV parser: handles quoted fields, escaped quotes, CRLF and a UTF-8 BOM. */
 export function parseCsv(text: string): string[][] {
@@ -56,6 +56,8 @@ export interface ParsedEntry {
   admissionNumber: string;
   score: number | null;
   status: MarkStatus | null; // null = no value given, leave the learner unchanged
+  /** Raw cell text per paper/CAT, only for subjects that have components. */
+  components?: { name: string; value: string }[];
   error?: string;
 }
 
@@ -65,10 +67,11 @@ export interface ParseResult {
 }
 
 /** Turns a table (from CSV or Excel) into entries. The first row must be a header. */
-export function parseMarksTable(table: unknown[][]): ParseResult {
+export function parseMarksTable(table: unknown[][], defs: ComponentDef[] = []): ParseResult {
   if (table.length < 2) return { entries: [], fileError: "The file has no data rows" };
   const header = table[0].map(norm);
   const admCol = header.findIndex((h) => ADMISSION_HEADERS.includes(h));
+  if (defs.length > 0) return parseComponentTable(table, header, admCol, defs);
   const scoreCol = header.findIndex((h) => SCORE_HEADERS.includes(h));
   const statusCol = header.findIndex((h) => STATUS_HEADERS.includes(h));
   if (admCol === -1) {
@@ -117,20 +120,50 @@ export function parseMarksTable(table: unknown[][]): ParseResult {
   return { entries };
 }
 
+function parseComponentTable(table: unknown[][], header: string[], admCol: number, defs: ComponentDef[]): ParseResult {
+  if (admCol === -1) return { entries: [], fileError: 'Could not find an "Admission" column in the first row' };
+  const cols = defs.map((d) => ({ def: d, col: header.indexOf(norm(d.name)) }));
+  const missing = cols.filter((c) => c.col === -1).map((c) => c.def.name);
+  if (missing.length === cols.length) {
+    return { entries: [], fileError: `Could not find columns named ${defs.map((d) => `"${d.name}"`).join(", ")} in the first row` };
+  }
+  const entries: ParsedEntry[] = [];
+  for (let i = 1; i < table.length; i++) {
+    const r = table[i];
+    const admissionNumber = String(r[admCol] ?? "").trim();
+    if (!admissionNumber) continue;
+    entries.push({
+      line: i + 1,
+      admissionNumber,
+      score: null,
+      status: null,
+      components: cols.filter((c) => c.col !== -1).map((c) => ({ name: c.def.name, value: String(r[c.col] ?? "").trim() })),
+    });
+  }
+  return { entries };
+}
+
 export interface ImportIssue {
   line: number;
   admissionNumber: string;
   message: string;
 }
 
+export interface ImportUpdate {
+  score: number | null;
+  status: MarkStatus;
+  /** Score text per paper/CAT (blank = not entered), for subjects with components. */
+  comps?: Record<string, string>;
+}
+
 export interface ImportPlan {
-  updates: Map<string, { score: number | null; status: MarkStatus }>;
+  updates: Map<string, ImportUpdate>;
   issues: ImportIssue[];
   blank: number; // rows in the file with no value, left unchanged
 }
 
 /** Matches parsed entries to the sheet by admission number and checks them against max marks. */
-export function planImport(sheet: SheetRow[], entries: ParsedEntry[], maxMarks: number): ImportPlan {
+export function planImport(sheet: SheetRow[], entries: ParsedEntry[], maxMarks: number, defs: ComponentDef[] = []): ImportPlan {
   const byAdm = new Map(sheet.map((s) => [s.admissionNumber.toLowerCase(), s]));
   const updates: ImportPlan["updates"] = new Map();
   const issues: ImportIssue[] = [];
@@ -153,6 +186,15 @@ export function planImport(sheet: SheetRow[], entries: ParsedEntry[], maxMarks: 
       continue;
     }
     seen.add(key);
+
+    if (e.components) {
+      const out = planComponents(e, defs);
+      if (out === "blank") blank++;
+      else if (typeof out === "string") issues.push({ line: e.line, admissionNumber: e.admissionNumber, message: out });
+      else updates.set(row.studentId, out);
+      continue;
+    }
+
     if (e.status === null) {
       blank++;
       continue;
@@ -170,4 +212,31 @@ export function planImport(sheet: SheetRow[], entries: ParsedEntry[], maxMarks: 
     updates.set(row.studentId, { score: e.status === "PRESENT" ? e.score : null, status: e.status });
   }
   return { updates, issues, blank };
+}
+
+/** One learner's paper/CAT cells: all blank, all one token, or numbers within each maximum. */
+function planComponents(e: ParsedEntry, defs: ComponentDef[]): "blank" | string | ImportUpdate {
+  const cells = e.components ?? [];
+  if (cells.every((c) => c.value === "")) return "blank";
+  const tokens = cells.filter((c) => c.value !== "").map((c) => norm(c.value));
+  const absent = tokens.filter((t) => ABSENT_TOKENS.has(t)).length;
+  const exempt = tokens.filter((t) => EXEMPT_TOKENS.has(t)).length;
+  if (absent + exempt > 0) {
+    const filled = cells.filter((c) => c.value !== "").length;
+    if (filled !== defs.length) return "Mark every paper the same when the learner is absent or exempt";
+    if (absent === tokens.length) return { score: null, status: "ABSENT" };
+    if (exempt === tokens.length) return { score: null, status: "EXEMPT" };
+    return "Some papers are absent or exempt and others have scores. Enter 0 for a paper that should count as zero.";
+  }
+  const comps: Record<string, string> = Object.fromEntries(defs.map((d) => [d.name, ""]));
+  for (const c of cells) {
+    if (c.value === "") continue;
+    const def = defs.find((d) => d.name === c.name);
+    const n = Number(c.value.replace(",", "."));
+    if (!def || !Number.isFinite(n)) return `${c.name}: "${c.value}" is not a number`;
+    if (n < 0) return `${c.name}: score cannot be negative`;
+    if (n > def.max) return `${c.name}: ${n} is above the maximum of ${def.max}`;
+    comps[c.name] = String(n);
+  }
+  return { score: null, status: "PRESENT", comps };
 }

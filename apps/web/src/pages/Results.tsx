@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { GuardianMessages } from "../components/GuardianMessages";
 import { Empty, Field, Notice, Tabs, Tile, band, fmt, pct } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -25,6 +26,7 @@ export function Results() {
   const [streamId, setStreamId] = useState("");
   const [tab, setTab] = useState<"rankings" | "subjects">("rankings");
   const [busy, setBusy] = useState<string | null>(null);
+  const [showMessages, setShowMessages] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
   const available = useMemo(() => (exams.data?.exams ?? []).filter((e) => e.status !== "DRAFT"), [exams.data]);
@@ -49,6 +51,8 @@ export function Results() {
   const cbc = data?.exam.curriculum === "CBC_CBE";
   const ranked = data ? data.exam.rankingPolicy !== "NONE" : true;
   const label = streamOptions.find((s) => s.id === streamId)?.label ?? "All classes";
+  const canMessage = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER"].includes(user?.role ?? "");
+  const published = exam?.status === "PUBLISHED" || exam?.status === "CLOSED";
   const provisional = exam && (exam.status === "OPEN" || exam.status === "MARKING");
 
   async function withCards(key: string, run: (cards: ReportCardsResponse) => Promise<void> | void) {
@@ -167,11 +171,18 @@ export function Results() {
               <button className="ghost" onClick={summaryPdf} disabled={busy !== null}>
                 {busy === "summary" ? "Preparing..." : "Summary PDF"}
               </button>
+              {canMessage && (
+                <button className="ghost" onClick={() => setShowMessages((v) => !v)} disabled={!published} title={published ? undefined : "Publish the exam first"}>
+                  Message guardians
+                </button>
+              )}
               <button onClick={allCards} disabled={busy !== null || data.results.length === 0}>
                 {busy === "all" ? "Preparing..." : `Report cards (${data.results.length})`}
               </button>
             </div>
           </div>
+
+          {canMessage && published && showMessages && <GuardianMessages examId={examId} streamId={streamId} className={label} />}
 
           {tab === "rankings" &&
             (data.results.length === 0 ? (

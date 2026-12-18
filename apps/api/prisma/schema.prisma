@@ -55,6 +55,17 @@ enum RoundingMode {
   CEIL
 }
 
+enum MessageChannel {
+  SMS
+  EMAIL
+}
+
+enum MessageStatus {
+  SENT
+  FAILED
+  DRY_RUN // provider not configured: recorded but not delivered
+}
+
 enum RankingPolicy {
   COMPETITION // 1,2,2,4
   DENSE // 1,2,2,3
@@ -180,8 +191,9 @@ model Subject {
   name         String
   compulsory   Boolean     @default(false)
 
-  assignments  TeacherAssignment[]
-  examSubjects ExamSubject[]
+  assignments     TeacherAssignment[]
+  examSubjects    ExamSubject[]
+  studentSubjects StudentSubject[]
 
   @@unique([schoolId, code])
 }
@@ -197,13 +209,29 @@ model Student {
   streamId        String
   stream          Stream   @relation(fields: [streamId], references: [id])
   guardianPhone   String?
+  guardianEmail   String?
   active          Boolean  @default(true)
   createdAt       DateTime @default(now())
 
-  marks Mark[]
+  marks    Mark[]
+  subjects StudentSubject[]
+  messages MessageLog[]
 
   @@unique([schoolId, admissionNumber])
   @@index([streamId])
+}
+
+// Which non-compulsory subjects (electives) a learner takes. Compulsory subjects
+// apply to everyone and need no row here.
+model StudentSubject {
+  id        String  @id @default(cuid())
+  studentId String
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  subjectId String
+  subject   Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, subjectId])
+  @@index([subjectId])
 }
 
 model TeacherAssignment {
@@ -292,6 +320,9 @@ model Mark {
   student       Student     @relation(fields: [studentId], references: [id])
   score         Float? // null unless status is PRESENT
   status        MarkStatus  @default(MISSING)
+  // Per-paper/CAT entries when the exam subject defines components:
+  // [{ "name": "Paper 1", "score": 56, "status": "PRESENT" }]
+  components    Json?
   enteredById   String?
   enteredBy     User?       @relation(fields: [enteredById], references: [id])
   updatedAt     DateTime    @updatedAt
@@ -345,4 +376,25 @@ model AuditLog {
   createdAt DateTime @default(now())
 
   @@index([schoolId, createdAt])
+}
+
+// Every SMS/email sent (or dry-run) to a guardian, for accountability.
+model MessageLog {
+  id          String         @id @default(cuid())
+  schoolId    String
+  school      School         @relation(fields: [schoolId], references: [id])
+  studentId   String
+  student     Student        @relation(fields: [studentId], references: [id])
+  examId      String?
+  channel     MessageChannel
+  recipient   String
+  body        String
+  status      MessageStatus
+  error       String?
+  providerRef String?
+  sentById    String?
+  createdAt   DateTime       @default(now())
+
+  @@index([schoolId, examId])
+  @@index([studentId])
 }

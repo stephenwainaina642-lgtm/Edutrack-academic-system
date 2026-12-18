@@ -10,6 +10,7 @@ import { authRouter } from "./routes/auth.js";
 import { dashboardRouter } from "./routes/dashboard.js";
 import { examsRouter } from "./routes/exams.js";
 import { marksRouter } from "./routes/marks.js";
+import { messagesRouter } from "./routes/messages.js";
 import { reportsRouter } from "./routes/reports.js";
 import { studentsRouter } from "./routes/students.js";
 
@@ -30,6 +31,7 @@ export function createApp() {
   app.use("/api/reports", reportsRouter);
   app.use("/api/setup", setupRouter);
   app.use("/api/analytics", analyticsRouter);
+  app.use("/api/messages", messagesRouter);
 
   app.use(errorHandler);
   return app;

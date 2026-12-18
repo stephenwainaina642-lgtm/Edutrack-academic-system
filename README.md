@@ -12,13 +12,15 @@ Secondary School Examination Analysis and Academic Management System supporting 
 
 **Screens** (menu items depend on role)
 
-- **Marks entry:** pick exam, subject and class; type scores with Enter to move down; mark learners Absent, Exempt or Not entered (never zero). Import an Excel (.xlsx) or CSV file with a preview before saving, and download the sheet as a CSV template. Teachers only see their assigned subjects and classes.
+- **Marks entry:** pick exam, subject and class; type scores with Enter to move down; mark learners Absent, Exempt or Not entered (never zero). Subjects split into papers and CATs show one column per paper and work out the total from the weightings. Import an Excel (.xlsx) or CSV file with a preview before saving, and download the sheet as a CSV template. Teachers only see their assigned subjects and classes, and electives list only the learners who take them.
 - **Results:** rankings with per-subject grades and positions, subject analysis (mean, range, pass rate, grade distribution, absent and missing counts), CSV export. KCSE shows positions and points; CBC/CBE shows achievement levels with no ranking.
 - **Report cards and exports (PDF):** single learner, whole class in one file, and an exam summary with subject analysis.
+- **Academic record (PDF):** from the Students page, a learner's results across every published exam with a mean-score chart.
+- **Guardian messages:** from Results, send published results to guardians by SMS or email after a preview, with a history of what was sent.
 - **Insights:** average score per exam and per subject over time, and a list of learners who may need support (low mean, a drop since the previous exam, or several weak subjects).
 - **Exams:** create exams, move them through the status workflow, and see per-subject submission progress.
 - **Students:** add, search, remove (kept in past results) and bulk import from Excel/CSV.
-- **Setup:** classes and streams, subjects and departments, staff accounts and teaching assignments, grading scales (boundaries, points, descriptors, rounding, ranking policy), and the academic calendar.
+- **Setup:** classes and streams, subjects and departments (compulsory or elective, with a screen for who takes each elective), staff accounts and teaching assignments, grading scales (boundaries, points, descriptors, rounding, ranking policy), and the academic calendar.
 - **Teacher reports:** write, submit to the principal, approve or return with a note.
 
 **Backend:** multi-school-ready PostgreSQL model, JWT auth with role-based access, audit log, and a tested grading engine (`apps/api/src/services/grading.ts`). Absent, exempt and missing marks are never treated as zero.
@@ -39,6 +41,39 @@ npm test
 ```
 
 Demo logins (password `ChangeMe123!`): `principal@demo.local`, `examofficer@demo.local`, `teacher@demo.local`. Change these before any real deployment.
+
+## Updating an existing install
+
+Pull the latest code, then add the new tables and columns:
+
+```bash
+git pull
+npm install
+npm run db:migrate -w apps/api -- --name electives_papers_messaging
+```
+
+Subjects that were created before electives existed are treated as electives if "compulsory" was not ticked. If every learner in a class takes the subject (for example all of Form 1), open Setup, Subjects and choose **Make compulsory**. Exams that are already open keep their existing entries.
+
+## Electives
+
+A subject is either **compulsory** (everyone takes it) or an **elective**. For an elective, Setup, Subjects, **Who takes it** lets you tick the learners in each class. Opening an exam then creates entries only for learners who take the subject, marks sheets list only them, and learners who do not take it show as exempt in results instead of missing.
+
+## Papers and CATs
+
+When creating an exam, choose **Split into papers / CATs** for a subject and give each a name, maximum and weighting. Example: Paper 1 out of 80 (weight 50) and CAT out of 30 (weight 50) on a subject out of 100: scores of 60 and 24 give 75% and 80%, averaged to 77.5 out of 100.
+
+- The subject stays "not entered" until every paper has a score, but partial entry can be saved.
+- If a learner missed every paper, mark them Absent. If they missed only some, enter 0 for the paper that should count as zero; the system does not decide that for you.
+
+## Guardian messaging
+
+Results can be sent to guardians from the Results page for **published** exams. You always see a preview first, and every message is logged. Until you add credentials, sending only records the messages (shown as "Recorded only").
+
+**SMS** uses [Africa's Talking](https://africastalking.com). In `apps/api/.env` set `AT_USERNAME`, `AT_API_KEY` and optionally `AT_SENDER_ID`. Use `AT_USERNAME=sandbox` with a sandbox key to test without sending real messages.
+
+**Email** uses any SMTP server. Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM`.
+
+Guardian phone numbers are accepted as `07xx`, `01xx`, `+254...` or `254...`. Only send to the contacts the school holds for each learner, and only results the school has published. Follow the Kenya Data Protection Act: tell guardians how their contact details are used and give them a way to opt out.
 
 ## Roles
 
@@ -65,9 +100,9 @@ Demo logins (password `ChangeMe123!`): `principal@demo.local`, `examofficer@demo
 
 ## Roadmap
 
-1. Per-learner academic record across all exams (transcript PDF)
-2. Component-level marks (papers and CATs with weightings) in the marks screen
-3. Subject selection per learner, so electives do not need to be marked Exempt
-4. Notifications screen and email/SMS to guardians
+1. Delivery receipts for SMS and a guardian opt-out list
+2. Combined multi-exam report cards (term average from several exams)
+3. Promotion of learners to the next class at year end
+4. Notifications screen
 5. Optional AI-assisted insights, read-only over authorised data and never changing marks
 6. Multi-school onboarding and super admin console

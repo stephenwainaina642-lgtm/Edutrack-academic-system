@@ -421,3 +421,98 @@ setupRouter.post(
     res.status(201).json({ academicYear: year });
   }),
 );
+
+// ---- Subject enrolment (electives) -----------------------------------------------------------
+
+/** Learners in a class with whether each takes this subject. Compulsory subjects apply to all. */
+setupRouter.get(
+  "/subjects/:id/enrolment",
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const streamId = typeof req.query.streamId === "string" ? req.query.streamId : "";
+    const subject = await prisma.subject.findFirst({ where: { id: req.params.id, schoolId } });
+    if (!subject) return res.status(404).json({ error: "Subject not found" });
+    if (!streamId) return res.status(400).json({ error: "streamId is required" });
+    const students = await prisma.student.findMany({
+      where: { schoolId, active: true, streamId },
+      orderBy: { lastName: "asc" },
+      include: { subjects: { where: { subjectId: subject.id }, select: { id: true } } },
+    });
+    res.json({
+      subject: { id: subject.id, name: subject.name, compulsory: subject.compulsory },
+      students: students.map((s) => ({
+        studentId: s.id,
+        admissionNumber: s.admissionNumber,
+        name: `${s.firstName} ${s.lastName}`,
+        enrolled: subject.compulsory || s.subjects.length > 0,
+      })),
+    });
+  }),
+);
+
+const enrolmentSchema = z.object({ streamId: z.string().min(1), studentIds: z.array(z.string()).max(1000) });
+
+/** Replaces who takes an elective within one class. Learners in other classes are untouched. */
+setupRouter.put(
+  "/subjects/:id/enrolment",
+  admin,
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const { streamId, studentIds } = enrolmentSchema.parse(req.body);
+    const subject = await prisma.subject.findFirst({ where: { id: req.params.id, schoolId } });
+    if (!subject) return res.status(404).json({ error: "Subject not found" });
+    if (subject.compulsory) {
+      return res.status(409).json({ error: "This subject is compulsory, so every learner takes it. Make it an elective first." });
+    }
+
+    const inClass = await prisma.student.findMany({
+      where: { schoolId, active: true, streamId },
+      select: { id: true },
+    });
+    const classIds = new Set(inClass.map((s) => s.id));
+    const wanted = [...new Set(studentIds)].filter((id) => classIds.has(id));
+    const wantedSet = new Set(wanted);
+
+    const existing = await prisma.studentSubject.findMany({
+      where: { subjectId: subject.id, studentId: { in: [...classIds] } },
+      select: { studentId: true },
+    });
+    const existingSet = new Set(existing.map((e) => e.studentId));
+    const toRemove = [...existingSet].filter((id) => !wantedSet.has(id));
+    const toAdd = wanted.filter((id) => !existingSet.has(id));
+
+    await prisma.$transaction([
+      prisma.studentSubject.deleteMany({ where: { subjectId: subject.id, studentId: { in: toRemove } } }),
+      prisma.studentSubject.createMany({
+        data: toAdd.map((studentId) => ({ studentId, subjectId: subject.id })),
+        skipDuplicates: true,
+      }),
+    ]);
+
+    // Newly enrolled learners appear as "not entered" in exams that are already open.
+    if (toAdd.length > 0) {
+      const openSubjects = await prisma.examSubject.findMany({
+        where: { subjectId: subject.id, exam: { schoolId, status: { in: ["OPEN", "MARKING"] } } },
+        select: { id: true },
+      });
+      if (openSubjects.length > 0) {
+        await prisma.mark.createMany({
+          data: openSubjects.flatMap((es) => toAdd.map((studentId) => ({ examSubjectId: es.id, studentId, status: "MISSING" as const }))),
+          skipDuplicates: true,
+        });
+      }
+    }
+
+    await audit({
+      schoolId,
+      userId: req.user!.id,
+      action: "subject.enrolment",
+      entity: "Subject",
+      entityId: subject.id,
+      metadata: { streamId, added: toAdd.length, removed: toRemove.length },
+    });
+    res.json({ enrolled: wanted.length, added: toAdd.length, removed: toRemove.length });
+  }),
+);

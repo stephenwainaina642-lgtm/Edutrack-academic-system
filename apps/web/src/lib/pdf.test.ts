@@ -8,7 +8,7 @@ vi.mock("./download", () => ({
   safeFilename: (s: string) => s.replace(/[^A-Za-z0-9 ._-]/g, "").trim(),
 }));
 
-const { downloadReportCards, downloadExamSummary } = await import("./pdf");
+const { downloadReportCards, downloadExamSummary, downloadStudentRecord } = await import("./pdf");
 
 function cell(subject: string, code: string, score: number | null, status: SubjectCell["status"] = "PRESENT"): SubjectCell {
   const percent = score;
@@ -83,5 +83,35 @@ describe("pdf output", () => {
       writeFileSync(`${process.env.EDUTRACK_PDF_OUT}/cbc-cards.pdf`, Buffer.from(await saved[0].blob.arrayBuffer()));
       writeFileSync(`${process.env.EDUTRACK_PDF_OUT}/summary.pdf`, Buffer.from(await saved[1].blob.arrayBuffer()));
     }
+  });
+});
+
+describe("academic record pdf", () => {
+  beforeEach(() => (saved.length = 0));
+  const exam = (name: string, term: string, mean: number) => ({
+    examId: name,
+    name,
+    term,
+    year: "2026",
+    curriculum: "KCSE_844" as const,
+    subjects: [
+      { subject: "Mathematics", code: "121", status: "PRESENT" as const, score: mean, maxMarks: 100, percent: mean, grade: "B", points: 9, descriptor: null },
+      { subject: "Biology", code: "231", status: "EXEMPT" as const, score: null, maxMarks: 100, percent: null, grade: null, points: null, descriptor: null },
+    ],
+    meanPercent: mean,
+    meanGrade: "B",
+    meanDescriptor: null,
+    totalPoints: 9,
+  });
+  const base = { school: { name: "Demo Secondary School" }, student: { id: "s1", admissionNumber: "1001", name: "Amina Hassan", gender: "F", stream: "Form 1 East", streamId: "x" } };
+
+  it("draws a table and chart across several exams", async () => {
+    downloadStudentRecord({ ...base, exams: [exam("Opener", "Term 1", 55), exam("Mid-Term", "Term 1", 62), exam("End of Term", "Term 1", 71)] });
+    expect((await text(saved[0].blob)).startsWith("%PDF")).toBe(true);
+    if (process.env.EDUTRACK_PDF_OUT) writeFileSync(`${process.env.EDUTRACK_PDF_OUT}/record.pdf`, Buffer.from(await saved[0].blob.arrayBuffer()));
+  });
+  it("handles a learner with no published results", async () => {
+    downloadStudentRecord({ ...base, exams: [] });
+    expect(saved).toHaveLength(1);
   });
 });

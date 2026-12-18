@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Empty, Field, Notice, Tabs } from "../components/ui";
 import { api } from "../lib/api";
-import { errorMessage, useSetup } from "../lib/hooks";
+import { errorMessage, useFetch, useSetup } from "../lib/hooks";
 import type { Boundary, Curriculum, GradeScale, RankingPolicy, RoundingMode, SetupOverview } from "../lib/types";
 
 type Msg = { kind: "ok" | "error"; text: string } | null;
@@ -113,12 +113,112 @@ function Classes({ s, reload }: SectionProps) {
   );
 }
 
+// ---- Subject enrolment (electives) ----------------------------------------------------------------
+
+interface EnrolmentData {
+  subject: { id: string; name: string; compulsory: boolean };
+  students: { studentId: string; admissionNumber: string; name: string; enrolled: boolean }[];
+}
+
+function EnrolmentPanel({ s, subjectId, onClose }: { s: SetupOverview; subjectId: string; onClose: () => void }) {
+  const streams = s.classLevels.flatMap((c) => c.streams.map((x) => ({ id: x.id, label: `${c.name} ${x.name}` })));
+  const [streamId, setStreamId] = useState(streams[0]?.id ?? "");
+  const { data, error, loading } = useFetch<EnrolmentData>(streamId ? `/setup/subjects/${subjectId}/enrolment?streamId=${streamId}` : null);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [msg, setMsg] = useState<Msg>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setChecked(new Set((data?.students ?? []).filter((x) => x.enrolled).map((x) => x.studentId)));
+    setMsg(null);
+  }, [data]);
+
+  const toggle = (id: string) =>
+    setChecked((c) => {
+      const n = new Set(c);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  async function save() {
+    setSaving(true);
+    setMsg(null);
+    try {
+      const r = await api<{ enrolled: number; added: number; removed: number }>(`/setup/subjects/${subjectId}/enrolment`, {
+        method: "PUT",
+        body: JSON.stringify({ streamId, studentIds: [...checked] }),
+      });
+      setMsg({ kind: "ok", text: `Saved. ${r.enrolled} learners take this subject (${r.added} added, ${r.removed} removed).` });
+    } catch (e) {
+      setMsg({ kind: "error", text: errorMessage(e) });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const students = data?.students ?? [];
+  return (
+    <section className="panel">
+      <div className="toolbar between">
+        <strong>Who takes {data?.subject.name ?? "this subject"}?</strong>
+        <button className="link" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      <Field label="Class">
+        <select value={streamId} onChange={(e) => setStreamId(e.target.value)}>
+          {streams.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {loading && <p className="muted small">Loading...</p>}
+      {error && <Notice>{error}</Notice>}
+      {students.length > 0 && (
+        <>
+          <div className="row">
+            <button type="button" className="ghost" onClick={() => setChecked(new Set(students.map((x) => x.studentId)))}>
+              Select all
+            </button>
+            <button type="button" className="ghost" onClick={() => setChecked(new Set())}>
+              Select none
+            </button>
+            <span className="muted small">{checked.size} of {students.length} selected</span>
+          </div>
+          <div className="checks">
+            {students.map((x) => (
+              <label key={x.studentId} className="check">
+                <input type="checkbox" checked={checked.has(x.studentId)} onChange={() => toggle(x.studentId)} />
+                <span>
+                  {x.name} <span className="muted small">({x.admissionNumber})</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <button onClick={() => void save()} disabled={saving}>
+            {saving ? "Saving..." : "Save enrolment"}
+          </button>
+        </>
+      )}
+      {data && students.length === 0 && <Empty>No learners in this class yet.</Empty>}
+      {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
+    </section>
+  );
+}
+
 // ---- Subjects ------------------------------------------------------------------------------------
 
 function Subjects({ s, reload }: SectionProps) {
   const { msg, run } = useAction(reload);
   const [f, setF] = useState({ code: "", name: "", departmentId: "", compulsory: false });
   const [dept, setDept] = useState("");
+  const [enrolId, setEnrolId] = useState<string | null>(null);
+
+  const setCompulsory = (id: string, compulsory: boolean) =>
+    run(() => api(`/setup/subjects/${id}`, { method: "PATCH", body: JSON.stringify({ compulsory }) }), compulsory ? "Now compulsory: every learner takes it." : "Now an elective: choose who takes it.");
 
   const add = async (e: FormEvent) => {
     e.preventDefault();
@@ -154,7 +254,7 @@ function Subjects({ s, reload }: SectionProps) {
           </Field>
           <label className="check">
             <input type="checkbox" checked={f.compulsory} onChange={(e) => setF({ ...f, compulsory: e.target.checked })} />
-            <span>Compulsory subject</span>
+            <span>Compulsory (every learner takes it)</span>
           </label>
           <button>Add subject</button>
         </form>
@@ -167,6 +267,7 @@ function Subjects({ s, reload }: SectionProps) {
         </form>
       </div>
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
+      {enrolId && <EnrolmentPanel s={s} subjectId={enrolId} onClose={() => setEnrolId(null)} />}
       {s.subjects.length === 0 ? (
         <Empty>No subjects yet.</Empty>
       ) : (
@@ -177,7 +278,8 @@ function Subjects({ s, reload }: SectionProps) {
                 <th>Code</th>
                 <th>Subject</th>
                 <th>Department</th>
-                <th>Compulsory</th>
+                <th>Taken by</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -186,7 +288,17 @@ function Subjects({ s, reload }: SectionProps) {
                   <td>{x.code}</td>
                   <td>{x.name}</td>
                   <td>{x.department?.name ?? "–"}</td>
-                  <td>{x.compulsory ? "Yes" : "No"}</td>
+                  <td>{x.compulsory ? "Everyone" : "Chosen learners (elective)"}</td>
+                  <td>
+                    {!x.compulsory && (
+                      <button className="link" onClick={() => setEnrolId(x.id)}>
+                        Who takes it
+                      </button>
+                    )}{" "}
+                    <button className="link" onClick={() => void setCompulsory(x.id, !x.compulsory)}>
+                      {x.compulsory ? "Make elective" : "Make compulsory"}
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>

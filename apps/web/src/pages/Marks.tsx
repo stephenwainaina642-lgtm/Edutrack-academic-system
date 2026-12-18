@@ -5,17 +5,19 @@ import { useAuth } from "../lib/auth";
 import { downloadCsv, safeFilename } from "../lib/download";
 import { errorMessage, useExams, useFetch, useSetup } from "../lib/hooks";
 import { parseCsv, parseMarksTable, planImport, toCsv, type ImportIssue } from "../lib/marksImport";
-import type { Assignment, MarkStatus, SheetResponse, SheetRow } from "../lib/types";
+import type { Assignment, ComponentDef, MarkStatus, SheetResponse, SheetRow } from "../lib/types";
 
 interface EditRow {
   studentId: string;
   admissionNumber: string;
   name: string;
   stream: string;
-  score: string; // text while typing
+  score: string; // text while typing (subjects without papers)
   status: MarkStatus;
+  comps: Record<string, string>; // text per paper/CAT (subjects with papers)
   origScore: string;
   origStatus: MarkStatus;
+  origComps: Record<string, string>;
   serverError?: string;
 }
 
@@ -26,22 +28,52 @@ const STATUSES: { value: MarkStatus; label: string }[] = [
   { value: "MISSING", label: "Not entered" },
 ];
 
-const toEdit = (r: SheetRow): EditRow => {
+const blankComps = (defs: ComponentDef[]) => Object.fromEntries(defs.map((d) => [d.name, ""]));
+const filled = (v: string) => v.trim() !== "";
+
+function toEdit(r: SheetRow, defs: ComponentDef[]): EditRow {
   const score = r.score === null ? "" : String(r.score);
+  const comps = blankComps(defs);
+  for (const c of r.components ?? []) {
+    if (c.name in comps && c.status === "PRESENT" && c.score !== null) comps[c.name] = String(c.score);
+  }
+  let status = r.status;
+  if (defs.length > 0 && (status === "PRESENT" || status === "MISSING")) {
+    status = Object.values(comps).some(filled) ? "PRESENT" : "MISSING";
+  }
   return {
     studentId: r.studentId,
     admissionNumber: r.admissionNumber,
     name: r.name,
     stream: r.stream,
     score,
-    status: r.status,
+    status,
+    comps,
     origScore: score,
-    origStatus: r.status,
+    origStatus: status,
+    origComps: { ...comps },
   };
-};
+}
 
-function localError(r: EditRow, max: number): string | null {
+/** The status that will be saved. For paper subjects, "present" only once every paper has a score. */
+function entryStatus(r: EditRow, defs: ComponentDef[]): MarkStatus {
+  if (defs.length === 0 || r.status === "ABSENT" || r.status === "EXEMPT") return r.status;
+  return defs.every((d) => filled(r.comps[d.name] ?? "")) ? "PRESENT" : "MISSING";
+}
+
+function localError(r: EditRow, defs: ComponentDef[], max: number): string | null {
   if (r.status !== "PRESENT") return null;
+  if (defs.length > 0) {
+    for (const d of defs) {
+      const v = r.comps[d.name] ?? "";
+      if (!filled(v)) continue;
+      const n = Number(v);
+      if (!Number.isFinite(n)) return `${d.name}: not a number`;
+      if (n < 0) return `${d.name}: cannot be negative`;
+      if (n > d.max) return `${d.name}: above maximum of ${d.max}`;
+    }
+    return null;
+  }
   if (r.score.trim() === "") return "Enter a score";
   const n = Number(r.score);
   if (!Number.isFinite(n)) return "Not a number";
@@ -50,7 +82,20 @@ function localError(r: EditRow, max: number): string | null {
   return null;
 }
 
-const isDirty = (r: EditRow) => r.status !== r.origStatus || (r.status === "PRESENT" && r.score !== r.origScore);
+function isDirty(r: EditRow, defs: ComponentDef[]): boolean {
+  if (r.status !== r.origStatus) return true;
+  if (defs.length > 0) return defs.some((d) => (r.comps[d.name] ?? "") !== (r.origComps[d.name] ?? ""));
+  return r.status === "PRESENT" && r.score !== r.origScore;
+}
+
+/** Same arithmetic as the server: each paper's share, weighted, scaled to the subject maximum. */
+function total(r: EditRow, defs: ComponentDef[], max: number): number | null {
+  if (defs.length === 0 || r.status !== "PRESENT" || localError(r, defs, max)) return null;
+  if (!defs.every((d) => filled(r.comps[d.name] ?? ""))) return null;
+  const weight = defs.reduce((a, d) => a + d.weight, 0);
+  const share = defs.reduce((a, d) => a + (d.weight * Number(r.comps[d.name])) / d.max, 0) / weight;
+  return Math.round(share * max * 100) / 100;
+}
 
 export function Marks() {
   const { user } = useAuth();
@@ -99,6 +144,8 @@ export function Marks() {
 
   const sheetPath = examSubject && streamId ? `/marks/${examSubject.id}?streamId=${streamId}` : null;
   const sheet = useFetch<SheetResponse>(sheetPath);
+  const defs = useMemo(() => sheet.data?.examSubject.components ?? [], [sheet.data]);
+  const hasComps = defs.length > 0;
 
   const [rows, setRows] = useState<EditRow[]>([]);
   const [saving, setSaving] = useState(false);
@@ -106,14 +153,14 @@ export function Marks() {
   const [importReport, setImportReport] = useState<{ applied: number; blank: number; issues: ImportIssue[] } | null>(null);
 
   useEffect(() => {
-    setRows(sheet.data ? sheet.data.sheet.map(toEdit) : []);
+    setRows(sheet.data ? sheet.data.sheet.map((r) => toEdit(r, sheet.data!.examSubject.components)) : []);
     setMessage(null);
     setImportReport(null);
   }, [sheet.data]);
 
   const max = sheet.data?.examSubject.maxMarks ?? 100;
-  const dirty = rows.filter(isDirty);
-  const invalid = rows.filter((r) => isDirty(r) && localError(r, max));
+  const dirty = rows.filter((r) => isDirty(r, defs));
+  const invalid = dirty.filter((r) => localError(r, defs, max));
 
   useEffect(() => {
     if (dirty.length === 0) return;
@@ -124,9 +171,9 @@ export function Marks() {
 
   const counts = useMemo(() => {
     const c = { PRESENT: 0, ABSENT: 0, EXEMPT: 0, MISSING: 0 };
-    rows.forEach((r) => (c[r.status] += 1));
+    rows.forEach((r) => (c[entryStatus(r, defs)] += 1));
     return c;
-  }, [rows]);
+  }, [rows, defs]);
 
   function patch(studentId: string, change: Partial<EditRow>) {
     setRows((rs) => rs.map((r) => (r.studentId === studentId ? { ...r, ...change, serverError: undefined } : r)));
@@ -137,14 +184,28 @@ export function Marks() {
     else patch(r.studentId, { score: value, status: "PRESENT" });
   }
 
+  function onComp(r: EditRow, name: string, value: string) {
+    const comps = { ...r.comps, [name]: value };
+    patch(r.studentId, { comps, status: Object.values(comps).some(filled) ? "PRESENT" : "MISSING" });
+  }
+
   function onStatus(r: EditRow, status: MarkStatus) {
-    patch(r.studentId, { status, score: status === "PRESENT" ? r.score : "" });
+    const clear = status === "ABSENT" || status === "EXEMPT";
+    patch(r.studentId, {
+      status,
+      score: status === "PRESENT" ? r.score : "",
+      comps: clear ? blankComps(defs) : r.comps,
+    });
   }
 
   function onKey(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    const next = e.currentTarget.closest("tr")?.nextElementSibling?.querySelector<HTMLInputElement>("input");
+    // Same column, next learner.
+    const cell = e.currentTarget.closest("td");
+    const tr = cell?.closest("tr");
+    const col = cell && tr ? Array.from(tr.children).indexOf(cell) : -1;
+    const next = tr?.nextElementSibling?.children[col]?.querySelector<HTMLInputElement>("input");
     next?.focus();
     next?.select();
   }
@@ -154,22 +215,32 @@ export function Marks() {
     setSaving(true);
     setMessage(null);
     try {
-      const entries = dirty.map((r) => ({
-        studentId: r.studentId,
-        status: r.status,
-        score: r.status === "PRESENT" ? Number(r.score) : null,
-      }));
-      const res = await api<{ saved: number; rejected: { studentId: string; error: string }[] }>(
-        `/marks/${examSubject.id}`,
-        { method: "PUT", body: JSON.stringify({ entries }) },
-      );
+      const entries = dirty.map((r) => {
+        if (hasComps) {
+          if (r.status === "ABSENT" || r.status === "EXEMPT") return { studentId: r.studentId, status: r.status };
+          return {
+            studentId: r.studentId,
+            status: entryStatus(r, defs),
+            components: defs.map((d) => ({
+              name: d.name,
+              score: filled(r.comps[d.name] ?? "") ? Number(r.comps[d.name]) : null,
+              status: filled(r.comps[d.name] ?? "") ? "PRESENT" : "MISSING",
+            })),
+          };
+        }
+        return { studentId: r.studentId, status: r.status, score: r.status === "PRESENT" ? Number(r.score) : null };
+      });
+      const res = await api<{ saved: number; rejected: { studentId: string; error: string }[] }>(`/marks/${examSubject.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ entries }),
+      });
       const rejected = new Map(res.rejected.map((r) => [r.studentId, r.error]));
       setRows((rs) =>
         rs.map((r) => {
-          if (!isDirty(r)) return r;
+          if (!isDirty(r, defs)) return r;
           const err = rejected.get(r.studentId);
           if (err) return { ...r, serverError: err };
-          return { ...r, origScore: r.score, origStatus: r.status };
+          return { ...r, origScore: r.score, origStatus: r.status, origComps: { ...r.comps } };
         }),
       );
       setMessage(
@@ -199,7 +270,7 @@ export function Marks() {
         setMessage({ kind: "error", text: "Please choose an .xlsx or .csv file." });
         return;
       }
-      const parsed = parseMarksTable(table);
+      const parsed = parseMarksTable(table, defs);
       if (parsed.fileError) {
         setMessage({ kind: "error", text: parsed.fileError });
         return;
@@ -208,11 +279,20 @@ export function Marks() {
         rows.map((r) => ({ studentId: r.studentId, admissionNumber: r.admissionNumber, name: r.name, stream: r.stream, score: null, status: r.status })),
         parsed.entries,
         max,
+        defs,
       );
       setRows((rs) =>
         rs.map((r) => {
           const u = plan.updates.get(r.studentId);
-          return u ? { ...r, status: u.status, score: u.score === null ? "" : String(u.score), serverError: undefined } : r;
+          if (!u) return r;
+          const clear = u.status === "ABSENT" || u.status === "EXEMPT";
+          return {
+            ...r,
+            status: u.status,
+            score: u.score === null ? "" : String(u.score),
+            comps: u.comps ? { ...blankComps(defs), ...u.comps } : clear ? blankComps(defs) : r.comps,
+            serverError: undefined,
+          };
         }),
       );
       setImportReport({ applied: plan.updates.size, blank: plan.blank, issues: plan.issues });
@@ -224,8 +304,13 @@ export function Marks() {
 
   function downloadTemplate() {
     if (!sheet.data) return;
-    const csv = toCsv([["admission", "name", "score"], ...rows.map((r) => [r.admissionNumber, r.name, r.status === "PRESENT" ? r.score : ""])]);
-    downloadCsv(safeFilename(`marks ${exam?.name ?? ""} ${sheet.data.examSubject.subject}`) + ".csv", csv);
+    const head = hasComps ? ["admission", "name", ...defs.map((d) => d.name)] : ["admission", "name", "score"];
+    const body = rows.map((r) => [
+      r.admissionNumber,
+      r.name,
+      ...(hasComps ? defs.map((d) => r.comps[d.name] ?? "") : [r.status === "PRESENT" ? r.score : ""]),
+    ]);
+    downloadCsv(safeFilename(`marks ${exam?.name ?? ""} ${sheet.data.examSubject.subject}`) + ".csv", toCsv([head, ...body]));
   }
 
   if (exams.loading || setup.loading) return <p className="muted">Loading...</p>;
@@ -279,8 +364,9 @@ export function Marks() {
         <>
           <div className="toolbar between">
             <div className="muted">
-              {sheet.data.examSubject.subject} · out of {max} · {counts.PRESENT} entered, {counts.ABSENT} absent, {counts.EXEMPT} exempt,{" "}
+              {sheet.data.examSubject.subject} · out of {max} · {counts.PRESENT} complete, {counts.ABSENT} absent, {counts.EXEMPT} exempt,{" "}
               {counts.MISSING} to do
+              {hasComps && <> · {defs.map((d) => `${d.name} /${d.max}`).join(", ")}</>}
             </div>
             <div className="row">
               <button className="ghost" onClick={downloadTemplate}>
@@ -295,6 +381,10 @@ export function Marks() {
               </button>
             </div>
           </div>
+
+          {sheet.data.examSubject.elective && (
+            <p className="muted small">This is an elective, so only learners enrolled in it are listed. Enrolment is managed under Setup, Subjects.</p>
+          )}
 
           <div className="progress" aria-label="Entry progress">
             <span style={{ width: `${rows.length ? ((rows.length - counts.MISSING) / rows.length) * 100 : 0}%` }} />
@@ -315,7 +405,7 @@ export function Marks() {
           )}
 
           {rows.length === 0 ? (
-            <Empty>No learners found for this class.</Empty>
+            <Empty>No learners found for this class{sheet.data.examSubject.elective ? " who take this subject" : ""}.</Empty>
           ) : (
             <div className="table-wrap">
               <table>
@@ -323,29 +413,62 @@ export function Marks() {
                   <tr>
                     <th>Adm no</th>
                     <th>Name</th>
-                    <th className="num">Score / {max}</th>
+                    {hasComps ? (
+                      <>
+                        {defs.map((d) => (
+                          <th key={d.name} className="num">
+                            {d.name} / {d.max}
+                          </th>
+                        ))}
+                        <th className="num">Total / {max}</th>
+                      </>
+                    ) : (
+                      <th className="num">Score / {max}</th>
+                    )}
                     <th>Status</th>
                     <th />
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => {
-                    const err = r.serverError ?? (isDirty(r) ? localError(r, max) : null);
+                    const dirtyRow = isDirty(r, defs);
+                    const err = r.serverError ?? (dirtyRow ? localError(r, defs, max) : null);
+                    const locked = r.status === "ABSENT" || r.status === "EXEMPT";
+                    const t = total(r, defs, max);
                     return (
-                      <tr key={r.studentId} className={err ? "row-error" : isDirty(r) ? "row-dirty" : ""}>
+                      <tr key={r.studentId} className={err ? "row-error" : dirtyRow ? "row-dirty" : ""}>
                         <td>{r.admissionNumber}</td>
                         <td>{r.name}</td>
-                        <td className="num">
-                          <input
-                            className="score"
-                            inputMode="decimal"
-                            value={r.score}
-                            disabled={r.status === "ABSENT" || r.status === "EXEMPT"}
-                            onChange={(e) => onScore(r, e.target.value)}
-                            onKeyDown={onKey}
-                            aria-label={`Score for ${r.name}`}
-                          />
-                        </td>
+                        {hasComps ? (
+                          <>
+                            {defs.map((d) => (
+                              <td key={d.name} className="num">
+                                <input
+                                  className="score"
+                                  inputMode="decimal"
+                                  value={r.comps[d.name] ?? ""}
+                                  disabled={locked}
+                                  onChange={(e) => onComp(r, d.name, e.target.value)}
+                                  onKeyDown={onKey}
+                                  aria-label={`${d.name} for ${r.name}`}
+                                />
+                              </td>
+                            ))}
+                            <td className="num strong">{t === null ? "–" : t}</td>
+                          </>
+                        ) : (
+                          <td className="num">
+                            <input
+                              className="score"
+                              inputMode="decimal"
+                              value={r.score}
+                              disabled={locked}
+                              onChange={(e) => onScore(r, e.target.value)}
+                              onKeyDown={onKey}
+                              aria-label={`Score for ${r.name}`}
+                            />
+                          </td>
+                        )}
                         <td>
                           <select value={r.status} onChange={(e) => onStatus(r, e.target.value as MarkStatus)} aria-label={`Status for ${r.name}`}>
                             {STATUSES.map((s) => (
@@ -365,6 +488,7 @@ export function Marks() {
           )}
           <p className="muted small">
             Tip: type a score and press Enter to jump to the next learner. A score of 0 is a real mark; use Absent or Exempt for learners who did not sit or do not take the subject.
+            {hasComps && " The total is worked out from the papers using their weightings once every paper has a score."}
           </p>
         </>
       )}

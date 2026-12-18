@@ -4,7 +4,7 @@ import { prisma } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf } from "../middleware/auth.js";
-import { studentScope, teacherStreamIds } from "../services/results.js";
+import { computeStudentRecord, studentScope, teacherStreamIds } from "../services/results.js";
 
 export const studentsRouter = Router();
 
@@ -31,6 +31,7 @@ const createSchema = z.object({
   gender: z.enum(["M", "F"]).optional(),
   streamId: z.string().min(1),
   guardianPhone: z.string().optional(),
+  guardianEmail: z.string().email().optional(),
 });
 
 studentsRouter.post(
@@ -65,6 +66,7 @@ const importSchema = z.object({
         className: z.string().trim().min(1),
         streamName: z.string().trim().min(1),
         guardianPhone: z.string().trim().optional(),
+        guardianEmail: z.string().trim().optional(),
       }),
     )
     .min(1)
@@ -100,6 +102,7 @@ studentsRouter.post(
       gender: string | null;
       streamId: string;
       guardianPhone: string | null;
+      guardianEmail: string | null;
     }[] = [];
 
     rows.forEach((r, i) => {
@@ -122,6 +125,7 @@ studentsRouter.post(
         gender: r.gender ? r.gender.charAt(0).toUpperCase() : null,
         streamId,
         guardianPhone: r.guardianPhone || null,
+        guardianEmail: r.guardianEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.guardianEmail) ? r.guardianEmail : null,
       });
     });
 
@@ -134,6 +138,24 @@ studentsRouter.post(
       metadata: { created: toCreate.length, skipped: skipped.length },
     });
     res.json({ created: toCreate.length, skipped });
+  }),
+);
+
+/** A learner's results across all published exams, for the academic record PDF. */
+studentsRouter.get(
+  "/:id/record",
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const record = await computeStudentRecord(schoolId, req.params.id);
+    if (!record) return res.status(404).json({ error: "Student not found" });
+    if (req.user!.role === "TEACHER") {
+      const streams = await teacherStreamIds(req.user!.id);
+      if (!streams.includes(record.student.streamId)) {
+        return res.status(403).json({ error: "You do not teach this learner's class" });
+      }
+    }
+    res.json(record);
   }),
 );
 

@@ -1,7 +1,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { downloadBlob, safeFilename } from "./download";
-import type { ReportCardsResponse, StudentResult, SubjectCell } from "./types";
+import type { ReportCardsResponse, StudentRecord, StudentResult, SubjectCell } from "./types";
 
 const GREEN: [number, number, number] = [31, 111, 80];
 const GREY: [number, number, number] = [102, 112, 133];
@@ -223,4 +223,123 @@ export function downloadExamSummary(data: ReportCardsResponse, label: string) {
   doc.text("Pass rate counts learners at or above 50%. ABS = absent, EX = exempt, - = not entered.", 14, lastY(doc) + 7);
 
   downloadBlob(`${safeFilename(`${label} summary ${data.exam.name}`)}.pdf`, doc.output("blob"));
+}
+
+/** Every published exam for one learner, with a simple chart of the mean score over time. */
+export function downloadStudentRecord(rec: StudentRecord) {
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  const w = doc.internal.pageSize.getWidth();
+  const margin = 14;
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(16);
+  doc.setTextColor(...GREEN);
+  doc.text(rec.school.name.toUpperCase(), w / 2, 16, { align: "center" });
+  doc.setFontSize(11);
+  doc.setTextColor(30, 36, 48);
+  doc.text("ACADEMIC RECORD", w / 2, 22.5, { align: "center" });
+  doc.setDrawColor(...GREEN);
+  doc.setLineWidth(0.6);
+  doc.line(margin, 26, w - margin, 26);
+
+  doc.setFontSize(10.5);
+  const info: [string, string][] = [
+    ["Name", rec.student.name],
+    ["Admission no", rec.student.admissionNumber],
+    ["Current class", rec.student.stream],
+  ];
+  info.forEach(([k, v], i) => {
+    doc.setFont("helvetica", "bold");
+    doc.text(`${k}:`, margin + i * 90, 33);
+    doc.setFont("helvetica", "normal");
+    doc.text(v, margin + i * 90 + (k === "Admission no" ? 28 : k === "Name" ? 14 : 30), 33);
+  });
+
+  if (rec.exams.length === 0) {
+    doc.setTextColor(...GREY);
+    doc.text("No published results yet.", margin, 48);
+    downloadBlob(`${safeFilename(`${rec.student.name} academic record`)}.pdf`, doc.output("blob"));
+    return;
+  }
+
+  const subjects = new Map<string, string>();
+  rec.exams.forEach((e) => e.subjects.forEach((s) => subjects.set(s.code, s.subject)));
+  const codes = [...subjects.keys()].sort();
+  const anyKcse = rec.exams.some((e) => e.curriculum === "KCSE_844");
+
+  const text = (e: StudentRecord["exams"][number], code: string) => {
+    const c = e.subjects.find((x) => x.code === code);
+    if (!c) return "";
+    if (c.status === "ABSENT") return "ABS";
+    if (c.status === "EXEMPT") return "EX";
+    if (c.percent === null) return "-";
+    return `${c.percent}${c.grade ? ` ${c.grade}` : ""}`;
+  };
+
+  autoTable(doc, {
+    startY: 38,
+    head: [["Exam", "Term", ...codes, "Mean %", "Grade", ...(anyKcse ? ["Pts"] : [])]],
+    body: rec.exams.map((e) => [
+      e.name,
+      `${e.term} ${e.year}`,
+      ...codes.map((c) => text(e, c)),
+      e.meanPercent === null ? "" : String(e.meanPercent),
+      e.meanGrade ?? "",
+      ...(anyKcse ? [e.curriculum === "KCSE_844" ? String(e.totalPoints) : ""] : []),
+    ]),
+    theme: "grid",
+    styles: { fontSize: 8.5, cellPadding: 1.8, textColor: [30, 36, 48] },
+    headStyles: { fillColor: GREEN, textColor: 255 },
+    margin: { left: margin, right: margin },
+  });
+
+  let y = lastY(doc) + 5;
+  doc.setFontSize(8);
+  doc.setTextColor(...GREY);
+  const legend = codes.map((c) => `${c} ${subjects.get(c)}`).join("   ·   ");
+  const legendLines = doc.splitTextToSize(legend, w - margin * 2) as string[];
+  doc.text(legendLines, margin, y);
+  y += legendLines.length * 4 + 6;
+
+  // Mean score over time: one bar per exam, scaled 0-100%.
+  const chartH = 42;
+  const pageH = doc.internal.pageSize.getHeight();
+  if (y + chartH + 24 > pageH) {
+    doc.addPage();
+    y = 20;
+  }
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(30, 36, 48);
+  doc.text("Mean score by exam", margin, y);
+  const top = y + 5;
+  doc.setDrawColor(210, 214, 220);
+  doc.setLineWidth(0.2);
+  doc.line(margin, top + chartH, w - margin, top + chartH);
+  const slot = Math.min(36, (w - margin * 2) / rec.exams.length);
+  rec.exams.forEach((e, i) => {
+    const x = margin + i * slot + slot * 0.2;
+    const bw = slot * 0.6;
+    const v = e.meanPercent ?? 0;
+    const h = (Math.max(0, Math.min(100, v)) / 100) * chartH;
+    doc.setFillColor(...GREEN);
+    if (e.meanPercent !== null) doc.rect(x, top + chartH - h, bw, h, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(30, 36, 48);
+    doc.text(e.meanPercent === null ? "-" : `${e.meanPercent}%`, x + bw / 2, top + chartH - h - 1.5, { align: "center" });
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(...GREY);
+    doc.text(doc.splitTextToSize(e.name, slot - 2) as string[], x + bw / 2, top + chartH + 4, { align: "center" });
+  });
+
+  doc.setFontSize(8);
+  doc.setTextColor(...GREY);
+  doc.text(
+    `Published and closed exams only. ABS = absent, EX = exempt, - = not entered; none is counted as zero. Generated by EduTrack on ${new Date().toLocaleDateString("en-GB")}.`,
+    w / 2,
+    pageH - 8,
+    { align: "center" },
+  );
+  downloadBlob(`${safeFilename(`${rec.student.name} academic record`)}.pdf`, doc.output("blob"));
 }

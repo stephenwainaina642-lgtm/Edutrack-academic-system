@@ -1,7 +1,9 @@
 import { prisma } from "../lib/prisma.js";
+import { enrolKey, enrolledSet } from "./enrolment.js";
 import {
   gradeFor,
   rank,
+  scoreStudentExam,
   roundValue,
   subjectResult,
   summarise,
@@ -84,14 +86,21 @@ export async function computeExamResults(schoolId: string, examId: string, scope
     orderBy: { lastName: "asc" },
   });
 
+  const enrolled = await enrolledSet(
+    students.map((s) => s.id),
+    exam.subjects.map((es) => es.subjectId),
+  );
+
   const rows: StudentResult[] = students.map((st) => {
     const inputs: MarkInput[] = [];
     const cells: SubjectCell[] = [];
     for (const es of exam.subjects) {
       const m = st.marks.find((x) => x.examSubjectId === es.id);
+      // A learner who does not take an elective is exempt from it, not missing it.
+      const takes = es.subject.compulsory || enrolled.has(enrolKey(st.id, es.subjectId));
       const input: MarkInput = {
         score: m?.score ?? null,
-        status: m?.status ?? "MISSING",
+        status: m?.status ?? (takes ? "MISSING" : "EXEMPT"),
         maxMarks: es.maxMarks,
         weight: es.weight,
       };
@@ -219,5 +228,101 @@ export async function computeSubjectAnalysis(schoolId: string, examId: string, s
     exam: { id: exam.id, name: exam.name },
     gradeOrder: [...scale.boundaries].sort((a, b) => b.minPercent - a.minPercent).map((b) => b.grade),
     subjects,
+  };
+}
+
+/**
+ * A learner's academic record: every published or closed exam, oldest first.
+ * Draft and in-progress exams are left out so a record only ever shows final results.
+ */
+export async function computeStudentRecord(schoolId: string, studentId: string) {
+  const student = await prisma.student.findFirst({
+    where: { id: studentId, schoolId },
+    include: { stream: { include: { classLevel: true } }, school: { select: { name: true } } },
+  });
+  if (!student) return null;
+
+  const marks = await prisma.mark.findMany({
+    where: { studentId, examSubject: { exam: { schoolId, status: { in: ["PUBLISHED", "CLOSED"] } } } },
+    include: {
+      examSubject: {
+        include: {
+          subject: true,
+          exam: {
+            include: {
+              term: { include: { academicYear: true } },
+              gradeScale: { include: { boundaries: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const byExam = new Map<string, typeof marks>();
+  for (const m of marks) {
+    const list = byExam.get(m.examSubject.examId) ?? [];
+    list.push(m);
+    byExam.set(m.examSubject.examId, list);
+  }
+
+  const exams = [...byExam.values()]
+    .map((list) => {
+      const exam = list[0].examSubject.exam;
+      const scale = exam.gradeScale;
+      const scored = scoreStudentExam(
+        list
+          .map((m) => ({
+            subject: m.examSubject.subject.name,
+            code: m.examSubject.subject.code,
+            score: m.score,
+            status: m.status,
+            maxMarks: m.examSubject.maxMarks,
+            weight: m.examSubject.weight,
+          }))
+          .sort((a, b) => a.code.localeCompare(b.code)),
+        { boundaries: scale.boundaries, decimals: scale.decimals, rounding: scale.rounding },
+      );
+      return {
+        sortKey: [exam.term.academicYear.startDate.getTime(), exam.term.startDate.getTime(), exam.createdAt.getTime()],
+        examId: exam.id,
+        name: exam.name,
+        term: exam.term.name,
+        year: exam.term.academicYear.name,
+        curriculum: scale.curriculum,
+        subjects: scored.subjects.map((s) => ({
+          subject: s.subject,
+          code: s.code,
+          status: s.status,
+          score: s.score,
+          maxMarks: s.maxMarks,
+          percent: s.percent,
+          grade: s.grade,
+          points: s.points,
+          descriptor: s.descriptor,
+        })),
+        meanPercent: scored.meanPercent,
+        meanGrade: scored.meanGrade,
+        meanDescriptor: scored.meanDescriptor,
+        totalPoints: scored.totalPoints,
+      };
+    })
+    .sort((a, b) => a.sortKey[0] - b.sortKey[0] || a.sortKey[1] - b.sortKey[1] || a.sortKey[2] - b.sortKey[2])
+    .map(({ sortKey, ...rest }) => {
+      void sortKey;
+      return rest;
+    });
+
+  return {
+    school: { name: student.school.name },
+    student: {
+      id: student.id,
+      admissionNumber: student.admissionNumber,
+      name: `${student.firstName} ${student.lastName}`,
+      gender: student.gender,
+      stream: `${student.stream.classLevel.name} ${student.stream.name}`,
+      streamId: student.streamId,
+    },
+    exams,
   };
 }

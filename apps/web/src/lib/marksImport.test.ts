@@ -70,3 +70,42 @@ describe("planImport", () => {
     expect(planImport(sheet, parsed.entries, 30).issues).toHaveLength(1);
   });
 });
+
+describe("papers and CATs import", () => {
+  const defs = [
+    { name: "Paper 1", max: 80, weight: 50 },
+    { name: "CAT", max: 30, weight: 50 },
+  ];
+  const run = (table: string[][]) => {
+    const parsed = parseMarksTable(table, defs);
+    return { parsed, plan: planImport(sheet, parsed.entries, 100, defs) };
+  };
+  it("reads one column per paper", () => {
+    const { plan } = run([["admission", "Paper 1", "CAT"], ["1001", "60", "24"]]);
+    expect(plan.updates.get("s1")).toEqual({ score: null, status: "PRESENT", comps: { "Paper 1": "60", CAT: "24" } });
+  });
+  it("accepts partial entry", () => {
+    const { plan } = run([["admission", "Paper 1", "CAT"], ["1001", "60", ""]]);
+    expect(plan.updates.get("s1")?.comps).toEqual({ "Paper 1": "60", CAT: "" });
+  });
+  it("marks a learner absent when every paper says ABS", () => {
+    const { plan } = run([["admission", "Paper 1", "CAT"], ["1002", "ABS", "A"]]);
+    expect(plan.updates.get("s2")).toEqual({ score: null, status: "ABSENT" });
+  });
+  it("rejects a mix of absent and a score", () => {
+    const { plan } = run([["admission", "Paper 1", "CAT"], ["1001", "ABS", "20"]]);
+    expect(plan.issues).toHaveLength(1);
+  });
+  it("rejects a paper above its own maximum", () => {
+    const { plan } = run([["admission", "Paper 1", "CAT"], ["1001", "81", "10"]]);
+    expect(plan.issues[0].message).toMatch(/above the maximum of 80/);
+  });
+  it("leaves all-blank rows unchanged", () => {
+    const { plan } = run([["admission", "Paper 1", "CAT"], ["1001", "", ""]]);
+    expect(plan.blank).toBe(1);
+    expect(plan.updates.size).toBe(0);
+  });
+  it("reports when no paper columns are found", () => {
+    expect(parseMarksTable([["admission", "score"], ["1001", "5"]], defs).fileError).toMatch(/Paper 1/);
+  });
+});

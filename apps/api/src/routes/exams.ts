@@ -4,6 +4,7 @@ import { prisma } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf } from "../middleware/auth.js";
+import { enrolKey, enrolledSet } from "../services/enrolment.js";
 import {
   computeExamResults,
   computeSubjectAnalysis,
@@ -70,6 +71,12 @@ examsRouter.post(
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
     const data = createSchema.parse(req.body);
+    for (const s of data.subjects) {
+      const names = (s.components ?? []).map((c) => c.name.trim());
+      if (new Set(names).size !== names.length || names.some((n) => !n)) {
+        return res.status(400).json({ error: "Paper and CAT names must be unique and not blank" });
+      }
+    }
     const [term, scale] = await Promise.all([
       prisma.term.findFirst({ where: { id: data.termId, academicYear: { schoolId } } }),
       prisma.gradeScale.findFirst({ where: { id: data.gradeScaleId, schoolId } }),
@@ -116,7 +123,7 @@ examsRouter.patch(
     const { status } = statusSchema.parse(req.body);
     const exam = await prisma.exam.findFirst({
       where: { id: req.params.examId, schoolId },
-      include: { subjects: true },
+      include: { subjects: { include: { subject: true } } },
     });
     if (!exam) return res.status(404).json({ error: "Exam not found" });
 
@@ -134,13 +141,20 @@ examsRouter.patch(
       }
     }
 
-    // Opening an exam creates a MISSING entry for every active learner and subject so
-    // submission progress is visible from the start.
+    // Opening an exam creates a MISSING entry for every learner who takes each subject
+    // (everyone for compulsory subjects, enrolled learners for electives) so submission
+    // progress is visible from the start.
     if (status === "OPEN" && exam.status === "DRAFT") {
       const students = await prisma.student.findMany({ where: { schoolId, active: true }, select: { id: true } });
+      const enrolled = await enrolledSet(
+        students.map((s) => s.id),
+        exam.subjects.map((es) => es.subjectId),
+      );
       await prisma.mark.createMany({
         data: exam.subjects.flatMap((es) =>
-          students.map((st) => ({ examSubjectId: es.id, studentId: st.id, status: "MISSING" as const })),
+          students
+            .filter((st) => es.subject.compulsory || enrolled.has(enrolKey(st.id, es.subjectId)))
+            .map((st) => ({ examSubjectId: es.id, studentId: st.id, status: "MISSING" as const })),
         ),
         skipDuplicates: true,
       });

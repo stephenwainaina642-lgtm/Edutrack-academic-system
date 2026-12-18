@@ -147,3 +147,13 @@ table.results td, table.results th { padding: 7px 8px; }
   .progress-row { grid-template-columns: 1fr; gap: 2px; }
   .who { display: none; }
 }
+
+.subject-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.subject-pick { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; align-content: start; }
+.comps { display: grid; gap: 6px; padding-left: 26px; }
+.comp-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.comp-row input:not(.max) { width: 110px; padding: 6px 8px; }
+
+.field.inline { display: flex; align-items: center; gap: 8px; }
+.sample { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; }
+.sample pre { margin: 0; white-space: pre-wrap; font: inherit; font-size: 14px; }

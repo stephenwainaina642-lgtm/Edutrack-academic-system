@@ -22,6 +22,11 @@ const HINT: Record<ExamStatus, string> = {
   CLOSED: "Archived.",
 };
 
+interface Pick {
+  max: string;
+  comps: { name: string; max: string; weight: string }[]; // papers/CATs; empty = a single mark
+}
+
 interface Progress {
   progress: { subject: string; examSubjectId: string; total: number; PRESENT: number; ABSENT: number; EXEMPT: number; MISSING: number }[];
 }
@@ -119,7 +124,7 @@ export function Exams() {
   const [name, setName] = useState("");
   const [termId, setTermId] = useState("");
   const [scaleId, setScaleId] = useState("");
-  const [picked, setPicked] = useState<Record<string, string>>({}); // subjectId -> max marks text
+  const [picked, setPicked] = useState<Record<string, Pick>>({});
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const s = setup.data;
@@ -128,7 +133,7 @@ export function Exams() {
   function toggle(subjectId: string, on: boolean) {
     setPicked((p) => {
       const copy = { ...p };
-      if (on) copy[subjectId] = "100";
+      if (on) copy[subjectId] = { max: "100", comps: [] };
       else delete copy[subjectId];
       return copy;
     });
@@ -137,9 +142,25 @@ export function Exams() {
   async function create(e: FormEvent) {
     e.preventDefault();
     setMsg(null);
-    const subjects = Object.entries(picked).map(([subjectId, max]) => ({ subjectId, maxMarks: Number(max) }));
-    if (subjects.length === 0) return setMsg({ kind: "error", text: "Choose at least one subject." });
-    if (subjects.some((x) => !(x.maxMarks > 0))) return setMsg({ kind: "error", text: "Maximum marks must be greater than 0." });
+    const entries = Object.entries(picked);
+    if (entries.length === 0) return setMsg({ kind: "error", text: "Choose at least one subject." });
+    for (const [, p] of entries) {
+      if (!(Number(p.max) > 0)) return setMsg({ kind: "error", text: "Maximum marks must be greater than 0." });
+      const names = p.comps.map((c) => c.name.trim());
+      if (names.some((n) => !n) || new Set(names).size !== names.length) {
+        return setMsg({ kind: "error", text: "Each paper or CAT needs its own name." });
+      }
+      if (p.comps.some((c) => !(Number(c.max) > 0) || !(Number(c.weight) > 0))) {
+        return setMsg({ kind: "error", text: "Each paper or CAT needs a maximum and a weighting above 0." });
+      }
+    }
+    const subjects = entries.map(([subjectId, p]) => ({
+      subjectId,
+      maxMarks: Number(p.max),
+      ...(p.comps.length > 0
+        ? { components: p.comps.map((c) => ({ name: c.name.trim(), max: Number(c.max), weight: Number(c.weight) })) }
+        : {}),
+    }));
     try {
       await api("/exams", {
         method: "POST",
@@ -192,27 +213,83 @@ export function Exams() {
               </Field>
             </div>
             <p className="muted small">Subjects in this exam, and the maximum mark for each:</p>
-            <div className="checks">
-              {(s?.subjects ?? []).map((sub) => (
-                <label key={sub.id} className="check">
-                  <input type="checkbox" checked={sub.id in picked} onChange={(e) => toggle(sub.id, e.target.checked)} />
-                  <span>{sub.name}</span>
-                  {sub.id in picked && (
-                    <input
-                      className="max"
-                      type="number"
-                      min={1}
-                      value={picked[sub.id]}
-                      onChange={(e) => setPicked({ ...picked, [sub.id]: e.target.value })}
-                      aria-label={`Maximum marks for ${sub.name}`}
-                    />
-                  )}
-                </label>
-              ))}
+            <div className="subject-picks">
+              {(s?.subjects ?? []).map((sub) => {
+                const p = picked[sub.id];
+                const setP = (change: Partial<Pick>) => setPicked({ ...picked, [sub.id]: { ...p, ...change } });
+                return (
+                  <div key={sub.id} className="subject-pick">
+                    <label className="check">
+                      <input type="checkbox" checked={!!p} onChange={(e) => toggle(sub.id, e.target.checked)} />
+                      <span>{sub.name}</span>
+                      {p && (
+                        <>
+                          <span className="muted small">out of</span>
+                          <input
+                            className="max"
+                            type="number"
+                            min={1}
+                            value={p.max}
+                            onChange={(e) => setP({ max: e.target.value })}
+                            aria-label={`Maximum marks for ${sub.name}`}
+                          />
+                        </>
+                      )}
+                    </label>
+                    {p && (
+                      <div className="comps">
+                        {p.comps.map((c, i) => (
+                          <div className="comp-row" key={i}>
+                            <input
+                              value={c.name}
+                              placeholder="Paper 1"
+                              aria-label="Paper or CAT name"
+                              onChange={(e) => setP({ comps: p.comps.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })}
+                            />
+                            <span className="muted small">max</span>
+                            <input
+                              className="max"
+                              type="number"
+                              min={1}
+                              value={c.max}
+                              aria-label="Paper or CAT maximum"
+                              onChange={(e) => setP({ comps: p.comps.map((x, j) => (j === i ? { ...x, max: e.target.value } : x)) })}
+                            />
+                            <span className="muted small">weight</span>
+                            <input
+                              className="max"
+                              type="number"
+                              min={1}
+                              value={c.weight}
+                              aria-label="Paper or CAT weighting"
+                              onChange={(e) => setP({ comps: p.comps.map((x, j) => (j === i ? { ...x, weight: e.target.value } : x)) })}
+                            />
+                            <button type="button" className="link danger" onClick={() => setP({ comps: p.comps.filter((_, j) => j !== i) })}>
+                              remove
+                            </button>
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          className="link"
+                          onClick={() => setP({ comps: [...p.comps, { name: p.comps.length === 0 ? "Paper 1" : "", max: p.comps.length === 0 ? p.max : "30", weight: "50" }] })}
+                        >
+                          {p.comps.length === 0 ? "+ Split into papers / CATs" : "+ Add another paper or CAT"}
+                        </button>
+                        {p.comps.length > 0 && (
+                          <p className="muted small">
+                            The subject mark is worked out from these, using each one's weighting (50 and 50 means half each) and scaled to {p.max}.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
             <div className="row">
               <button>Create exam</button>
-              <button type="button" className="ghost" onClick={() => setPicked(Object.fromEntries((s?.subjects ?? []).map((x) => [x.id, "100"])))}>
+              <button type="button" className="ghost" onClick={() => setPicked(Object.fromEntries((s?.subjects ?? []).map((x) => [x.id, { max: "100", comps: [] }])))}>
                 Select all
               </button>
             </div>

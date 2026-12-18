@@ -155,6 +155,16 @@ export interface ReportCardsResponse extends ResultsResponse {
   classMeans: SubjectAnalysisRow[];
 }
 
+export interface ComponentDef {
+  name: string;
+  max: number;
+  weight: number;
+}
+export interface ComponentEntry {
+  name: string;
+  score: number | null;
+  status: MarkStatus;
+}
 export interface SheetRow {
   studentId: string;
   admissionNumber: string;
@@ -162,9 +172,17 @@ export interface SheetRow {
   stream: string;
   score: number | null;
   status: MarkStatus;
+  components?: ComponentEntry[] | null;
 }
 export interface SheetResponse {
-  examSubject: { id: string; subject: string; maxMarks: number; examStatus: ExamStatus };
+  examSubject: {
+    id: string;
+    subject: string;
+    maxMarks: number;
+    examStatus: ExamStatus;
+    elective?: boolean;
+    components: ComponentDef[];
+  };
   sheet: SheetRow[];
 }
 
@@ -175,6 +193,7 @@ export interface StudentListItem {
   lastName: string;
   gender: string | null;
   guardianPhone: string | null;
+  guardianEmail: string | null;
   stream: { id: string; name: string; classLevel: { name: string } };
 }
 
@@ -188,4 +207,31 @@ export interface TeacherReport {
   reviewNote: string | null;
   updatedAt: string;
   author: { firstName: string; lastName: string };
+}
+
+export interface StudentRecord {
+  school: { name: string };
+  student: { id: string; admissionNumber: string; name: string; gender: string | null; stream: string; streamId: string };
+  exams: {
+    examId: string;
+    name: string;
+    term: string;
+    year: string;
+    curriculum: Curriculum;
+    subjects: {
+      subject: string;
+      code: string;
+      status: MarkStatus;
+      score: number | null;
+      maxMarks: number;
+      percent: number | null;
+      grade: string | null;
+      points: number | null;
+      descriptor: string | null;
+    }[];
+    meanPercent: number | null;
+    meanGrade: string | null;
+    meanDescriptor: string | null;
+    totalPoints: number;
+  }[];
 }

@@ -11,4 +11,16 @@ export const config = {
   corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:5173",
   jwtSecret: required("JWT_SECRET"),
   jwtExpiresIn: "8h",
+  // Guardian messaging. Leave these unset and messages are recorded as dry runs, not delivered.
+  messaging: {
+    atUsername: process.env.AT_USERNAME ?? "",
+    atApiKey: process.env.AT_API_KEY ?? "",
+    atSenderId: process.env.AT_SENDER_ID ?? "",
+    atSandbox: (process.env.AT_USERNAME ?? "") === "sandbox",
+    smtpHost: process.env.SMTP_HOST ?? "",
+    smtpPort: Number(process.env.SMTP_PORT ?? 587),
+    smtpUser: process.env.SMTP_USER ?? "",
+    smtpPass: process.env.SMTP_PASS ?? "",
+    mailFrom: process.env.MAIL_FROM ?? "",
+  },
 };
