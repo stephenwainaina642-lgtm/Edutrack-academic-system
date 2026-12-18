@@ -8,6 +8,7 @@ import { enrolKey, enrolledSet } from "../services/enrolment.js";
 import {
   computeExamResults,
   computeSubjectAnalysis,
+  computeTermResults,
   teacherStreamIds,
   type ResultScope,
 } from "../services/results.js";
@@ -197,6 +198,38 @@ examsRouter.get(
       return { subject: es.subject.name, examSubjectId: es.id, total, ...counts };
     });
     res.json({ progress });
+  }),
+);
+
+const termReportSchema = z.object({
+  examIds: z.string().min(1),
+  weights: z.string().optional(),
+});
+
+/**
+ * Term report: several published exams of one term combined by weight.
+ * ?examIds=a,b,c&weights=30,30,40 (weights default to equal). Optional ?streamId and ?passMark.
+ */
+examsRouter.get(
+  "/term-report",
+  requireRole("SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER", "HOD", "TEACHER"),
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const q = termReportSchema.parse(req.query);
+    const ids = q.examIds.split(",").map((x) => x.trim()).filter(Boolean);
+    if (ids.length < 1 || ids.length > 6) return res.status(400).json({ error: "Choose between 1 and 6 exams" });
+    const weights = q.weights ? q.weights.split(",").map((x) => Number(x)) : ids.map(() => 1);
+    if (weights.length !== ids.length || weights.some((w) => !Number.isFinite(w) || w <= 0)) {
+      return res.status(400).json({ error: "Give one positive weight per exam" });
+    }
+    const [school, result] = await Promise.all([
+      prisma.school.findUnique({ where: { id: schoolId }, select: { name: true, county: true } }),
+      computeTermResults(schoolId, ids.map((examId, i) => ({ examId, weight: weights[i] })), await scopeFor(req), passMarkOf(req)),
+    ]);
+    if (!school) return res.status(404).json({ error: "School not found" });
+    if (!result.ok) return res.status(result.code).json({ error: result.message });
+    res.json({ school, ...result.data });
   }),
 );
 

@@ -15,6 +15,7 @@ Secondary School Examination Analysis and Academic Management System supporting 
 - **Marks entry:** pick exam, subject and class; type scores with Enter to move down; mark learners Absent, Exempt or Not entered (never zero). Subjects split into papers and CATs show one column per paper and work out the total from the weightings. Import an Excel (.xlsx) or CSV file with a preview before saving, and download the sheet as a CSV template. Teachers only see their assigned subjects and classes, and electives list only the learners who take them.
 - **Results:** rankings with per-subject grades and positions, subject analysis (mean, range, pass rate, grade distribution, absent and missing counts), CSV export. KCSE shows positions and points; CBC/CBE shows achievement levels with no ranking.
 - **Report cards and exports (PDF):** single learner, whole class in one file, and an exam summary with subject analysis.
+- **Term reports:** combine several published exams of one term (for example CAT 1, mid-term and end-of-term) with weights you choose, giving a term mean, grade and position per learner, a CSV export and term report card PDFs. An exam a learner missed is left out and its weight shared among the rest, never counted as zero.
 - **Academic record (PDF):** from the Students page, a learner's results across every published exam with a mean-score chart.
 - **Guardian messages:** from Results, send published results to guardians by SMS or email after a preview, with a history of what was sent.
 - **Insights:** average score per exam and per subject over time, and a list of learners who may need support (low mean, a drop since the previous exam, or several weak subjects).
@@ -101,8 +102,7 @@ Guardian phone numbers are accepted as `07xx`, `01xx`, `+254...` or `254...`. On
 ## Roadmap
 
 1. Delivery receipts for SMS and a guardian opt-out list
-2. Combined multi-exam report cards (term average from several exams)
-3. Promotion of learners to the next class at year end
-4. Notifications screen
-5. Optional AI-assisted insights, read-only over authorised data and never changing marks
-6. Multi-school onboarding and super admin console
+2. Promotion of learners to the next class at year end
+3. Notifications screen
+4. Optional AI-assisted insights, read-only over authorised data and never changing marks
+5. Multi-school onboarding and super admin console

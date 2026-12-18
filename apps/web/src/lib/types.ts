@@ -235,3 +235,38 @@ export interface StudentRecord {
     totalPoints: number;
   }[];
 }
+
+export interface TermSubjectCell {
+  subject: string;
+  code: string;
+  percent: number | null;
+  grade: string | null;
+  points: number | null;
+  descriptor: string | null;
+  rank: number | null;
+  byExam: (number | null)[];
+}
+export interface TermStudentResult {
+  studentId: string;
+  admissionNumber: string;
+  name: string;
+  stream: string;
+  subjects: TermSubjectCell[];
+  examMeans: (number | null)[];
+  meanPercent: number | null;
+  meanGrade: string | null;
+  meanDescriptor: string | null;
+  totalPoints: number;
+  rank: number | null;
+}
+export interface TermReportResponse {
+  school: { name: string; county: string | null };
+  term: { name: string; year: string };
+  curriculum: Curriculum;
+  rankingPolicy: RankingPolicy;
+  scaleName: string;
+  exams: { id: string; name: string; weight: number; sharePercent: number }[];
+  subjects: { code: string; subject: string }[];
+  summary: { count: number; mean: number | null; highest: number | null; lowest: number | null; passRate: number | null };
+  results: TermStudentResult[];
+}

@@ -10,7 +10,7 @@ import {
   summarise,
   validateMark,
   weightedMeanPercent,
-} from "./grading.js";
+ weightedAverage } from "./grading.js";
 
 describe("rounding", () => {
   it("rounds half up", () => expect(roundValue(64.5, 0, "HALF_UP")).toBe(65));
@@ -192,5 +192,24 @@ describe("scoreStudentExam", () => {
     const r = scoreStudentExam([m("Maths", null, "ABSENT")], scale);
     expect(r.meanPercent).toBeNull();
     expect(r.meanGrade).toBeNull();
+  });
+});
+
+describe("weightedAverage", () => {
+  it("weights values", () => {
+    expect(weightedAverage([{ value: 60, weight: 30 }, { value: 80, weight: 70 }])).toBeCloseTo(74);
+  });
+  it("re-spreads the weight of a missing value over the rest", () => {
+    expect(weightedAverage([{ value: null, weight: 30 }, { value: 80, weight: 70 }])).toBe(80);
+  });
+  it("returns null, not zero, when nothing was sat", () => {
+    expect(weightedAverage([{ value: null, weight: 1 }])).toBeNull();
+    expect(weightedAverage([])).toBeNull();
+  });
+  it("counts a real zero as a zero", () => {
+    expect(weightedAverage([{ value: 0, weight: 50 }, { value: 100, weight: 50 }])).toBe(50);
+  });
+  it("ignores non-positive weights", () => {
+    expect(weightedAverage([{ value: 10, weight: 0 }, { value: 90, weight: 1 }])).toBe(90);
   });
 });

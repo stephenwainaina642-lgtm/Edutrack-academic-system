@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReportCardsResponse, StudentResult, SubjectCell } from "./types";
+import type { ReportCardsResponse, StudentResult, SubjectCell, TermReportResponse } from "./types";
 
 const saved: { name: string; blob: Blob }[] = [];
 vi.mock("./download", () => ({
@@ -8,7 +8,7 @@ vi.mock("./download", () => ({
   safeFilename: (s: string) => s.replace(/[^A-Za-z0-9 ._-]/g, "").trim(),
 }));
 
-const { downloadReportCards, downloadExamSummary, downloadStudentRecord } = await import("./pdf");
+const { downloadReportCards, downloadExamSummary, downloadStudentRecord, downloadTermCards } = await import("./pdf");
 
 function cell(subject: string, code: string, score: number | null, status: SubjectCell["status"] = "PRESENT"): SubjectCell {
   const percent = score;
@@ -113,5 +113,58 @@ describe("academic record pdf", () => {
   it("handles a learner with no published results", async () => {
     downloadStudentRecord({ ...base, exams: [] });
     expect(saved).toHaveLength(1);
+  });
+});
+
+describe("term report cards", () => {
+  const term = (curriculum: "KCSE_844" | "CBC_CBE"): TermReportResponse => ({
+    school: { name: "Demo Secondary School", county: "Nairobi" },
+    term: { name: "Term 2", year: "2026" },
+    curriculum,
+    rankingPolicy: curriculum === "CBC_CBE" ? "NONE" : "COMPETITION",
+    scaleName: "Scale",
+    exams: [
+      { id: "e1", name: "CAT 1", weight: 30, sharePercent: 30 },
+      { id: "e2", name: "End of Term", weight: 70, sharePercent: 70 },
+    ],
+    subjects: [{ code: "121", subject: "Mathematics" }, { code: "231", subject: "Biology" }],
+    summary: { count: 2, mean: 65, highest: 70, lowest: 60, passRate: 1 },
+    results: [1, 2].map((n) => ({
+      studentId: `s${n}`,
+      admissionNumber: `10${n}`,
+      name: `Learner Number${n}`,
+      stream: "Form 1 East",
+      subjects: [
+        { subject: "Mathematics", code: "121", percent: 70 - n, grade: "B+", points: 10, descriptor: "Meeting Expectations", rank: n, byExam: [60, 74] },
+        { subject: "Biology", code: "231", percent: null, grade: null, points: null, descriptor: null, rank: null, byExam: [null, null] },
+      ],
+      examMeans: [60, 74],
+      meanPercent: 70 - n,
+      meanGrade: "B+",
+      meanDescriptor: "Meeting Expectations",
+      totalPoints: 10,
+      rank: curriculum === "CBC_CBE" ? null : n,
+    })),
+  });
+
+  beforeEach(() => (saved.length = 0));
+
+  it("writes one page per learner for KCSE and CBC", async () => {
+    for (const c of ["KCSE_844", "CBC_CBE"] as const) {
+      saved.length = 0;
+      const data = term(c);
+      downloadTermCards(data, data.results, "Form 1 East");
+      expect(saved).toHaveLength(1);
+      expect(saved[0].name).toMatch(/\.pdf$/);
+      const text = Buffer.from(await saved[0].blob.arrayBuffer()).toString("latin1");
+      expect((text.match(/\/Type \/Page\b/g) ?? []).length).toBe(2);
+      if (process.env.EDUTRACK_PDF_OUT) writeFileSync(`${process.env.EDUTRACK_PDF_OUT}/term-${c}.pdf`, Buffer.from(await saved[0].blob.arrayBuffer()));
+    }
+  });
+
+  it("names a single card after the learner and term", () => {
+    const data = term("KCSE_844");
+    downloadTermCards(data, [data.results[0]], "x");
+    expect(saved[0].name).toBe("Learner Number1 Term 2 2026.pdf");
   });
 });

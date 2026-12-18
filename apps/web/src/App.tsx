@@ -10,6 +10,7 @@ import { Reports } from "./pages/Reports";
 import { Results } from "./pages/Results";
 import { Setup } from "./pages/Setup";
 import { Students } from "./pages/Students";
+import { TermReports } from "./pages/TermReports";
 
 export function App() {
   const { user, loading } = useAuth();
@@ -21,6 +22,7 @@ export function App() {
         <Route index element={<Dashboard />} />
         <Route path="marks" element={<Marks />} />
         <Route path="results" element={<Results />} />
+        <Route path="term-reports" element={<TermReports />} />
         <Route path="insights" element={<Insights />} />
         <Route path="exams" element={<Exams />} />
         <Route path="students" element={<Students />} />

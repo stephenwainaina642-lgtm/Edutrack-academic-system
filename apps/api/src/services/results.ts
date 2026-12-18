@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { enrolKey, enrolledSet } from "./enrolment.js";
 import {
@@ -7,6 +8,7 @@ import {
   roundValue,
   subjectResult,
   summarise,
+  weightedAverage,
   weightedMeanPercent,
   type Boundary,
   type MarkInput,
@@ -324,5 +326,152 @@ export async function computeStudentRecord(schoolId: string, studentId: string) 
       streamId: student.streamId,
     },
     exams,
+  };
+}
+
+
+export interface TermSubjectCell {
+  subject: string;
+  code: string;
+  percent: number | null;
+  grade: string | null;
+  points: number | null;
+  descriptor: string | null;
+  rank: number | null;
+  /** The learner's percent in each chosen exam, in the same order as `exams`. null = no mark counted. */
+  byExam: (number | null)[];
+}
+
+export type TermResult =
+  | { ok: false; code: number; message: string }
+  | { ok: true; data: Awaited<ReturnType<typeof buildTermData>> };
+
+/**
+ * Combines several published exams of one term into a term result.
+ * Each subject's term percent is the weighted average of its percents in the exams where
+ * the learner has a mark; the term mean is the weighted average of the exam means.
+ * Grades, rounding and ranking follow the grade scale of the latest chosen exam.
+ */
+export async function computeTermResults(
+  schoolId: string,
+  items: { examId: string; weight: number }[],
+  scope: ResultScope,
+  passMark = 50,
+): Promise<TermResult> {
+  const ids = items.map((i) => i.examId);
+  if (new Set(ids).size !== ids.length) return { ok: false, code: 400, message: "Each exam can be chosen once" };
+  if (items.some((i) => !(i.weight > 0))) return { ok: false, code: 400, message: "Weights must be greater than zero" };
+
+  const exams = await prisma.exam.findMany({
+    where: { schoolId, id: { in: ids } },
+    include: { term: { include: { academicYear: true } }, gradeScale: { include: { boundaries: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  if (exams.length !== ids.length) return { ok: false, code: 404, message: "Exam not found" };
+  if (exams.some((e) => e.status !== "PUBLISHED" && e.status !== "CLOSED")) {
+    return { ok: false, code: 409, message: "Term reports use published exams only" };
+  }
+  if (new Set(exams.map((e) => e.termId)).size !== 1) {
+    return { ok: false, code: 400, message: "Choose exams from the same term" };
+  }
+  if (new Set(exams.map((e) => e.gradeScale.curriculum)).size !== 1) {
+    return { ok: false, code: 400, message: "Exams must use the same curriculum" };
+  }
+
+  const perExam = await Promise.all(exams.map((e) => computeExamResults(schoolId, e.id, scope, passMark)));
+  if (perExam.some((r) => r === null)) return { ok: false, code: 404, message: "Exam not found" };
+
+  const weightOf = new Map(items.map((i) => [i.examId, i.weight]));
+  const scale = exams[exams.length - 1].gradeScale;
+  return {
+    ok: true,
+    data: buildTermData(
+      exams.map((e, i) => ({ exam: e, weight: weightOf.get(e.id)!, data: perExam[i]! })),
+      scale,
+      passMark,
+    ),
+  };
+}
+
+type ExamWithScale = Prisma.ExamGetPayload<{
+  include: { term: { include: { academicYear: true } }; gradeScale: { include: { boundaries: true } } };
+}>;
+
+function buildTermData(
+  parts: { exam: ExamWithScale; weight: number; data: NonNullable<Awaited<ReturnType<typeof computeExamResults>>> }[],
+  scale: ExamWithScale["gradeScale"],
+  passMark: number,
+) {
+  const totalWeight = parts.reduce((a, p) => a + p.weight, 0);
+  const boundaries: Boundary[] = scale.boundaries;
+
+  // Subjects across all chosen exams, keyed by code.
+  const subjects = new Map<string, string>();
+  for (const p of parts) for (const s of p.data.subjects) if (!subjects.has(s.code)) subjects.set(s.code, s.subject);
+  const codes = [...subjects.keys()].sort();
+
+  // Learners across all chosen exams (a learner may be missing from an exam's list only if inactive then).
+  const learners = new Map<string, StudentResult>();
+  for (const p of parts) for (const r of p.data.results) if (!learners.has(r.studentId)) learners.set(r.studentId, r);
+
+  const rows = [...learners.values()].map((base) => {
+    const examResults = parts.map((p) => p.data.results.find((r) => r.studentId === base.studentId) ?? null);
+    const cells: TermSubjectCell[] = codes.map((code) => {
+      const byExam = examResults.map((er) => er?.subjects.find((c) => c.code === code)?.percent ?? null);
+      const raw = weightedAverage(byExam.map((value, i) => ({ value, weight: parts[i].weight })));
+      const percent = raw === null ? null : roundValue(raw, scale.decimals, scale.rounding);
+      const b = percent === null ? null : gradeFor(percent, boundaries);
+      return {
+        subject: subjects.get(code)!,
+        code,
+        percent,
+        grade: b?.grade ?? null,
+        points: b?.points ?? null,
+        descriptor: b?.descriptor ?? null,
+        rank: null,
+        byExam,
+      };
+    });
+    const meanRaw = weightedAverage(examResults.map((er, i) => ({ value: er?.meanPercent ?? null, weight: parts[i].weight })));
+    const meanPercent = meanRaw === null ? null : roundValue(meanRaw, scale.decimals, scale.rounding);
+    const mb = meanPercent === null ? null : gradeFor(meanPercent, boundaries);
+    return {
+      studentId: base.studentId,
+      admissionNumber: base.admissionNumber,
+      name: base.name,
+      stream: base.stream,
+      subjects: cells,
+      examMeans: examResults.map((er) => er?.meanPercent ?? null),
+      meanPercent,
+      meanGrade: mb?.grade ?? null,
+      meanDescriptor: mb?.descriptor ?? null,
+      totalPoints: cells.reduce((a, c) => a + (c.points ?? 0), 0),
+      rank: null as number | null,
+    };
+  });
+
+  const overall = rank(rows.map((r) => ({ id: r.studentId, value: r.meanPercent })), scale.rankingPolicy);
+  rows.forEach((r) => (r.rank = overall.get(r.studentId) ?? null));
+  codes.forEach((_, idx) => {
+    const ranks = rank(rows.map((r) => ({ id: r.studentId, value: r.subjects[idx].percent })), scale.rankingPolicy);
+    rows.forEach((r) => (r.subjects[idx].rank = ranks.get(r.studentId) ?? null));
+  });
+  const results = rows.sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || a.name.localeCompare(b.name));
+
+  const first = parts[0].exam;
+  return {
+    term: { name: first.term.name, year: first.term.academicYear.name },
+    curriculum: scale.curriculum,
+    rankingPolicy: scale.rankingPolicy,
+    scaleName: scale.name,
+    exams: parts.map((p) => ({
+      id: p.exam.id,
+      name: p.exam.name,
+      weight: p.weight,
+      sharePercent: Math.round((p.weight / totalWeight) * 1000) / 10,
+    })),
+    subjects: codes.map((code) => ({ code, subject: subjects.get(code)! })),
+    summary: summarise(results.map((r) => r.meanPercent), passMark),
+    results,
   };
 }

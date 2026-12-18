@@ -310,3 +310,26 @@ export function scoreStudentExam(marks: ExamMarkInput[], scale: ScaleConfig): Le
     totalPoints: subjects.reduce((a, s) => a + (s.points ?? 0), 0),
   };
 }
+
+// ---- Term averages across several exams ------------------------------------
+
+export interface WeightedValue {
+  value: number | null;
+  weight: number;
+}
+
+/**
+ * Weighted average that skips missing values and re-spreads their weight over the
+ * rest. A learner absent from one exam is judged on the exams they sat; if they sat
+ * none, the result is null (never zero).
+ */
+export function weightedAverage(items: WeightedValue[]): number | null {
+  let total = 0;
+  let weights = 0;
+  for (const it of items) {
+    if (it.value === null || !(it.weight > 0)) continue;
+    total += it.value * it.weight;
+    weights += it.weight;
+  }
+  return weights === 0 ? null : total / weights;
+}
