@@ -120,7 +120,7 @@ messagesRouter.post(
     if (!schoolId) return;
     const input = bodySchema.parse(req.body);
     const plan = await buildPlan(schoolId, input);
-    if ("error" in plan) return res.status(plan.error.code).json({ error: plan.error.message });
+    if (plan.error) return res.status(plan.error.code).json({ error: plan.error.message });
 
     const already = await prisma.messageLog.findMany({
       where: { schoolId, examId: input.examId, channel: input.channel, status: "SENT", studentId: { in: plan.items.map((i) => i.studentId) } },
@@ -147,7 +147,7 @@ messagesRouter.post(
     if (!schoolId) return;
     const input = bodySchema.parse(req.body);
     const plan = await buildPlan(schoolId, input);
-    if ("error" in plan) return res.status(plan.error.code).json({ error: plan.error.message });
+    if (plan.error) return res.status(plan.error.code).json({ error: plan.error.message });
 
     let items = [...plan.items];
     if (!input.resend) {
