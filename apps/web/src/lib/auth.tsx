@@ -3,6 +3,17 @@ import { api, getToken, setSessionEndedHandler, setToken } from "./api";
 
 export type Role = "SUPER_ADMIN" | "SCHOOL_ADMIN" | "PRINCIPAL" | "HOD" | "EXAM_OFFICER" | "TEACHER";
 
+const ROLE_LABELS: Record<Role, string> = {
+  SUPER_ADMIN: "Platform administrator",
+  SCHOOL_ADMIN: "School administrator",
+  PRINCIPAL: "Principal",
+  HOD: "Head of department",
+  EXAM_OFFICER: "Examination officer",
+  TEACHER: "Teacher",
+};
+
+export const roleLabel = (role: Role): string => ROLE_LABELS[role] ?? role;
+
 export interface User {
   id: string;
   firstName: string;

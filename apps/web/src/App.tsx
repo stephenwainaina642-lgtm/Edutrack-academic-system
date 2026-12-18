@@ -19,13 +19,22 @@ export function App() {
   if (loading) return <p className="center muted">Loading...</p>;
   if (!user) return <Login />;
   if (user.mustChangePassword) return <Account forced />;
-  const platform = user.role === "SUPER_ADMIN";
+  // Platform administrators belong to no school, so every school page sends them to the console.
+  if (user.role === "SUPER_ADMIN") {
+    return (
+      <Routes>
+        <Route element={<Layout />}>
+          <Route path="platform" element={<Platform />} />
+          <Route path="account" element={<Account />} />
+          <Route path="*" element={<Navigate to="/platform" replace />} />
+        </Route>
+      </Routes>
+    );
+  }
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route index element={platform ? <Navigate to="/platform" replace /> : <Dashboard />} />
-        <Route path="platform" element={platform ? <Platform /> : <Navigate to="/" replace />} />
-        <Route path="account" element={<Account />} />
+        <Route index element={<Dashboard />} />
         <Route path="marks" element={<Marks />} />
         <Route path="results" element={<Results />} />
         <Route path="term-reports" element={<TermReports />} />
@@ -34,6 +43,8 @@ export function App() {
         <Route path="students" element={<Students />} />
         <Route path="setup" element={<Setup />} />
         <Route path="reports" element={<Reports />} />
+        <Route path="account" element={<Account />} />
+        <Route path="platform" element={<Navigate to="/" replace />} />
         <Route path="*" element={<p className="empty">Page not found.</p>} />
       </Route>
     </Routes>
