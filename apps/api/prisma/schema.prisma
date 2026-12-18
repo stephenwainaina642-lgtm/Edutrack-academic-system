@@ -91,6 +91,7 @@ model School {
   teacherReports  TeacherReport[]
   auditLogs       AuditLog[]
   notifications   Notification[]
+  messages        MessageLog[]
 }
 
 model User {
