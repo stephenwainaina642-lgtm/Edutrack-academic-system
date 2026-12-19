@@ -105,7 +105,8 @@ analyticsRouter.get(
     if (!schoolId) return;
     const examId = typeof req.query.examId === "string" ? req.query.examId : "";
     if (!examId) return res.status(400).json({ error: "examId is required" });
-    const threshold = numberParam(req.query.threshold, 40, 1, 100);
+    const school = await prisma.school.findUnique({ where: { id: schoolId }, select: { supportThreshold: true } });
+    const threshold = numberParam(req.query.threshold, school?.supportThreshold ?? 40, 1, 100);
     const declineBy = numberParam(req.query.declineBy, 10, 1, 100);
     const scope = await scopeFor(req);
 

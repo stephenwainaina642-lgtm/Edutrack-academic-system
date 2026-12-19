@@ -3,7 +3,16 @@ import jwt from "jsonwebtoken";
 import { config } from "../config.js";
 import { prisma } from "../lib/prisma.js";
 
-export type Role = "SUPER_ADMIN" | "SCHOOL_ADMIN" | "PRINCIPAL" | "HOD" | "EXAM_OFFICER" | "TEACHER";
+export type Role =
+  | "SUPER_ADMIN"
+  | "SCHOOL_ADMIN"
+  | "PRINCIPAL"
+  | "DEPUTY_PRINCIPAL"
+  | "DIRECTOR_OF_STUDIES"
+  | "HOD"
+  | "EXAM_OFFICER"
+  | "REGISTRAR"
+  | "TEACHER";
 
 export interface AuthUser {
   id: string;

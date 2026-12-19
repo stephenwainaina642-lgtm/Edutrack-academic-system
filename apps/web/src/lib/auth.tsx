@@ -1,12 +1,25 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, getToken, setSessionEndedHandler, setToken } from "./api";
+import type { SchoolType } from "./types";
 
-export type Role = "SUPER_ADMIN" | "SCHOOL_ADMIN" | "PRINCIPAL" | "HOD" | "EXAM_OFFICER" | "TEACHER";
+export type Role =
+  | "SUPER_ADMIN"
+  | "SCHOOL_ADMIN"
+  | "PRINCIPAL"
+  | "DEPUTY_PRINCIPAL"
+  | "DIRECTOR_OF_STUDIES"
+  | "HOD"
+  | "EXAM_OFFICER"
+  | "REGISTRAR"
+  | "TEACHER";
 
 const ROLE_LABELS: Record<Role, string> = {
   SUPER_ADMIN: "Platform administrator",
   SCHOOL_ADMIN: "School administrator",
   PRINCIPAL: "Principal",
+  DEPUTY_PRINCIPAL: "Deputy principal",
+  DIRECTOR_OF_STUDIES: "Director of studies",
+  REGISTRAR: "Registrar",
   HOD: "Head of department",
   EXAM_OFFICER: "Examination officer",
   TEACHER: "Teacher",
@@ -22,7 +35,7 @@ export interface User {
   role: Role;
   schoolId: string | null;
   mustChangePassword?: boolean;
-  school?: { name: string; curriculum: "KCSE_844" | "CBC_CBE" } | null;
+  school?: { name: string; curriculum: "KCSE_844" | "CBC_CBE"; schoolType?: SchoolType } | null;
 }
 
 interface AuthState {

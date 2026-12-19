@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { roleLabel, useAuth, type Role } from "../lib/auth";
+import { schoolTypeLabel } from "../lib/schoolTypes";
+import { ACADEMIC_OFFICE, LEADERSHIP, LEARNER_ADMIN, MARK_ENTRY, RECORD_KEEPERS, RESULT_VIEWERS } from "../lib/permissions";
 import { Icon } from "./Icon";
-
-const MANAGERS: Role[] = ["SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER"];
-const ADMINS: Role[] = ["SCHOOL_ADMIN", "PRINCIPAL"];
 
 interface NavItem {
   to: string;
   label: string;
   icon: string;
   roles?: Role[];
+  /** Shown only for schools that follow the CBC curriculum. */
+  cbcOnly?: boolean;
 }
 
 const GROUPS: { label: string; items: NavItem[] }[] = [
@@ -18,24 +19,30 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Assessment",
     items: [
-      { to: "/exams", label: "Examinations", icon: "clipboard", roles: MANAGERS },
-      { to: "/marks", label: "Marks entry", icon: "marks" },
-      { to: "/results", label: "Results", icon: "file" },
-      { to: "/term-reports", label: "Term reports", icon: "layers" },
+      { to: "/exams", label: "Examinations", icon: "clipboard", roles: ACADEMIC_OFFICE },
+      { to: "/marks", label: "Marks entry", icon: "marks", roles: MARK_ENTRY },
+      { to: "/results", label: "Results", icon: "file", roles: RESULT_VIEWERS },
+      { to: "/class-analysis", label: "Class analysis", icon: "chart", roles: RESULT_VIEWERS },
+      { to: "/term-reports", label: "Term reports", icon: "layers", roles: RESULT_VIEWERS },
+      { to: "/report-forms", label: "Report forms", icon: "award", roles: RESULT_VIEWERS, cbcOnly: true },
     ],
   },
   {
     label: "Learners",
     items: [
-      { to: "/students", label: "Students", icon: "users", roles: MANAGERS },
-      { to: "/insights", label: "Performance insights", icon: "trend" },
+      { to: "/students", label: "Learners", icon: "users", roles: LEARNER_ADMIN },
+      { to: "/class-records", label: "Attendance and remarks", icon: "check", roles: RECORD_KEEPERS },
+      { to: "/insights", label: "Performance insights", icon: "trend", roles: RESULT_VIEWERS },
     ],
   },
   {
     label: "School",
     items: [
-      { to: "/reports", label: "Teacher reports", icon: "chart" },
-      { to: "/setup", label: "Setup", icon: "settings", roles: ADMINS },
+      { to: "/reports", label: "Teacher reports", icon: "file" },
+      { to: "/classes", label: "Classes and teachers", icon: "school", roles: LEADERSHIP },
+      { to: "/promotion", label: "Year-end promotion", icon: "up", roles: LEADERSHIP },
+      { to: "/school-profile", label: "School profile", icon: "shield", roles: LEADERSHIP },
+      { to: "/setup", label: "Setup", icon: "settings", roles: LEADERSHIP },
     ],
   },
 ];
@@ -50,7 +57,12 @@ export function Layout() {
 
   // Platform administrators are not part of any school, so they only get the platform console.
   const groups = (user?.role === "SUPER_ADMIN" ? PLATFORM_GROUPS : GROUPS)
-    .map((g) => ({ ...g, items: g.items.filter((i) => !i.roles || (user && i.roles.includes(user.role))) }))
+    .map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (i) => (!i.roles || (user && i.roles.includes(user.role))) && (!i.cbcOnly || user?.school?.curriculum === "CBC_CBE"),
+      ),
+    }))
     .filter((g) => g.items.length > 0);
   const initials = `${user?.firstName?.[0] ?? ""}${user?.lastName?.[0] ?? ""}`.toUpperCase();
 
@@ -69,7 +81,7 @@ export function Layout() {
         {user?.school && (
           <div className="school-card">
             <strong>{user.school.name}</strong>
-            <span>{user.school.curriculum === "CBC_CBE" ? "CBC / CBE" : "8-4-4 / KCSE"}</span>
+            <span>{user.school.schoolType ? schoolTypeLabel(user.school.schoolType) : user.school.curriculum === "CBC_CBE" ? "CBC / CBE" : "8-4-4 / KCSE"}</span>
           </div>
         )}
         <nav className="nav-groups" aria-label="Main">

@@ -88,7 +88,7 @@ SUPERADMIN_EMAIL=you@example.com SUPERADMIN_PASSWORD='a long password' npm run c
 
 The demo seed also creates `superadmin@edutrack.local` with a well-known password. Use it for development only.
 
-**2. Sign in and open Platform.** Choose **Onboard a school**: school name, curriculum (8-4-4 or CBC/CBE), county, contact details and the first administrator. EduTrack creates the school with its classes (Forms 1 to 4 or Grades 7 to 9), subjects and departments, a grade scale and this year's three terms, then shows a temporary password once. Send it to the school privately.
+**2. Sign in and open Platform.** Choose **Onboard a school**: school name, school type (Primary, Junior School, Basic Education PP1 to Grade 9, or Secondary 8-4-4), county, contact details and the first administrator. EduTrack creates the school with the classes, learning areas and departments for that school type (for example PP1 to Grade 6 for a primary school), the right grade scales and this year's three terms, then shows a temporary password once. Send it to the school privately.
 
 **3. The school administrator** signs in, chooses their own password, and follows the **Get your school started** checklist on the overview: add streams, staff, assignments, learners, then the first exam. Staff accounts they create also get temporary passwords.
 
@@ -99,15 +99,32 @@ Notes:
 - After 10 failed sign-ins for one email from one address, further attempts are blocked for up to 15 minutes. This count is held in memory, so use a shared store if you run more than one API server.
 - Default term dates are typical for Kenya and differ each year, so the school adjusts them in Setup.
 
+## Basic education (PP1 to Grade 9)
+
+Choose the school type when onboarding. Existing schools can open **School profile** and press **Apply defaults** to add what is missing; nothing is deleted.
+
+- **Learning areas by stage.** Pre-primary, lower primary (Grades 1 to 3), upper primary (Grades 4 to 6) and junior school (Grades 7 to 9) each get their own learning areas. Under **Classes and teachers** you can change which areas a class offers.
+- **Performance levels.** Primary schools get the 4-level scale (EE, ME, AE, BE) and an 8-level scale (EE1 to BE2, points 8 to 1). Early-years subjects can be marked by level: the teacher picks EE, ME, AE or BE and EduTrack stores the middle of that band.
+- **Report forms.** Report forms show mid-term and end-term percentages and levels side by side, with a remark for each learning area, the overall level, attendance, and the facilitator's and headteacher's remarks. One page per learner. Class teachers enter attendance and remarks under **Attendance and remarks**; until they do, a suggested remark is printed and marked as a suggestion.
+- **Class analysis.** Ranked learning areas, gender analysis (overall and per area, against the class average) and the performance-level distribution by gender, as a PDF and CSV.
+- **Absent is not zero.** A learner who did not sit an exam is left out of that average rather than counted as 0. Schools that average zeros will see different means.
+- **Learner details.** Admission number, UPI (NEMIS), date of birth, guardian name and day or boarding, in the add form and the CSV/Excel import.
+- **Pass mark and support threshold** are set per school under School profile (default 50 and 40).
+- **Year-end promotion.** Preview first, tick learners who repeat, then confirm. Learners keep their stream, and the last class graduates and becomes inactive with results kept.
+
 ## Roles
 
 | Role | Can do |
 | --- | --- |
-| Super admin | Everything, across schools |
-| School admin / Principal | Manage students and exams, review teacher reports |
-| Exam officer | Create exams, move them through the status workflow, enter marks |
-| HOD | Departmental oversight, submit reports |
-| Teacher | Enter marks for assigned class and subject only, submit reports |
+| Super admin | Onboard and suspend schools; no access to a school's learners |
+| School admin / Principal / Deputy | Everything in their school: setup, staff, classes, promotion, exams, results, report review. A deputy cannot create admin or principal accounts |
+| Director of studies | Exams, marks, results, analysis, report review |
+| Exam officer | Create exams, move them through the workflow, enter marks, manage learners |
+| Registrar | Learner records and imports |
+| HOD | See and enter marks, results and analysis, submit reports |
+| Teacher | Enter marks and see results only for assigned classes and learning areas, plus classes they are class teacher of; submit reports |
+
+Menus show only what a role can use, and the server enforces the same rules.
 
 ## Exam status workflow
 
@@ -122,11 +139,18 @@ Notes:
 - Teachers see learners, results and insights only for classes they are assigned to.
 - Report card remarks are automatic summaries from the mean score; teachers and the principal add their own remarks by hand on the printed card.
 
+## Security notes
+
+- Generated PDFs carry no library name or version, author or software details, and no hidden marks. The server does not advertise its framework.
+- Do not run `db:seed` in production: it refuses unless `ALLOW_DEMO_SEED=yes`. The demo accounts share a public password.
+- Source maps are not published by the production build.
+
 ## Roadmap
 
 1. Delivery receipts for SMS and a guardian opt-out list
-2. Promotion of learners to the next class at year end
-3. Notifications screen
-4. Optional AI-assisted insights, read-only over authorised data and never changing marks
-5. Self-service school sign-up, billing and plans
-6. Staff import from Excel and a per-school audit log screen
+2. Exams scoped to one class level, with different subjects and maximums per class
+3. KCSE mean grade rules (best seven, subject groups) and the Form 3 and 4 report card
+4. Notifications screen
+5. Optional AI-assisted insights, read-only over authorised data and never changing marks
+6. Self-service school sign-up, billing and plans
+7. Staff import from Excel and a per-school audit log screen

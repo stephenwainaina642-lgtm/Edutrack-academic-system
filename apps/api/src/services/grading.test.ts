@@ -213,3 +213,38 @@ describe("weightedAverage", () => {
     expect(weightedAverage([{ value: 10, weight: 0 }, { value: 90, weight: 1 }])).toBe(90);
   });
 });
+
+import { CBE_8_LEVEL_BOUNDARIES, levelScore, representativePercent } from "./grading.js";
+
+describe("level entry", () => {
+  it("uses the middle of each band", () => {
+    expect(representativePercent(CBE_DEFAULT_BOUNDARIES, "EE")).toBe(87.5);
+    expect(representativePercent(CBE_DEFAULT_BOUNDARIES, "ME")).toBe(62);
+    expect(representativePercent(CBE_DEFAULT_BOUNDARIES, "AE")).toBe(37);
+    expect(representativePercent(CBE_DEFAULT_BOUNDARIES, "BE")).toBe(12);
+  });
+
+  it("returns null for a level that is not on the scale", () => {
+    expect(representativePercent(CBE_DEFAULT_BOUNDARIES, "XX")).toBeNull();
+    expect(levelScore(CBE_DEFAULT_BOUNDARIES, "XX", 100)).toBeNull();
+  });
+
+  it("always grades back to the level that was chosen, whatever the maximum mark", () => {
+    for (const scale of [CBE_DEFAULT_BOUNDARIES, CBE_8_LEVEL_BOUNDARIES]) {
+      for (const b of scale) {
+        for (const max of [3, 4, 5, 10, 20, 25, 30, 40, 50, 60, 80, 100]) {
+          const score = levelScore(scale, b.grade, max)!;
+          expect(score).toBeGreaterThanOrEqual(0);
+          expect(score).toBeLessThanOrEqual(max);
+          expect(gradeFor((score / max) * 100, scale)?.grade).toBe(b.grade);
+        }
+      }
+    }
+  });
+
+  it("keeps the 8-level scale in descending, gap-free order", () => {
+    const mins = CBE_8_LEVEL_BOUNDARIES.map((b) => b.minPercent);
+    expect([...mins].sort((a, b) => b - a)).toEqual(mins);
+    expect(mins.at(-1)).toBe(0);
+  });
+});

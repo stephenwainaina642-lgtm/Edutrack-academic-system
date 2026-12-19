@@ -2,24 +2,31 @@ export type MarkStatus = "PRESENT" | "ABSENT" | "EXEMPT" | "MISSING";
 export type ExamStatus = "DRAFT" | "OPEN" | "MARKING" | "VALIDATED" | "PUBLISHED" | "CLOSED";
 export type RankingPolicy = "COMPETITION" | "DENSE" | "NONE";
 export type Curriculum = "KCSE_844" | "CBC_CBE";
+export type SchoolType = "PRIMARY" | "JUNIOR" | "BASIC_EDUCATION" | "SECONDARY_844";
+export type LevelPhase = "PRE_PRIMARY" | "LOWER_PRIMARY" | "UPPER_PRIMARY" | "JUNIOR_SCHOOL" | "SECONDARY_844";
 export type RoundingMode = "HALF_UP" | "HALF_EVEN" | "FLOOR" | "CEIL";
 
 export interface Stream {
   id: string;
   name: string;
   classLevelId: string;
+  classTeacherId?: string | null;
 }
 export interface ClassLevel {
   id: string;
   name: string;
   order: number;
+  phase?: LevelPhase;
   streams: Stream[];
+  /** Learning areas this class offers. Empty means no restriction. */
+  offered?: { subjectId: string }[];
 }
 export interface Subject {
   id: string;
   code: string;
   name: string;
   compulsory: boolean;
+  group?: string;
   departmentId: string | null;
   department?: { id: string; name: string } | null;
 }
@@ -67,7 +74,7 @@ export interface Staff {
   assignments: Assignment[];
 }
 export interface SetupOverview {
-  school: { id: string; name: string; curriculum: Curriculum; county: string | null };
+  school: { id: string; name: string; curriculum: Curriculum; schoolType?: SchoolType; county: string | null };
   classLevels: ClassLevel[];
   subjects: Subject[];
   departments: { id: string; name: string }[];
@@ -107,11 +114,13 @@ export interface StudentResult {
   studentId: string;
   admissionNumber: string;
   name: string;
+  gender?: string | null;
   stream: string;
   subjects: SubjectCell[];
   meanPercent: number | null;
   meanGrade: string | null;
   meanDescriptor: string | null;
+  meanPoints?: number | null;
   totalPoints: number;
   rank: number | null;
 }
@@ -182,6 +191,9 @@ export interface SheetResponse {
     examStatus: ExamStatus;
     elective?: boolean;
     components: ComponentDef[];
+    /** LEVELS: teachers pick EE/ME/AE/BE instead of typing a mark (early years). */
+    entryMode?: "MARKS" | "LEVELS";
+    levels?: { grade: string; minPercent: number; descriptor: string | null; representativePercent: number | null }[];
   };
   sheet: SheetRow[];
 }
@@ -192,8 +204,12 @@ export interface StudentListItem {
   firstName: string;
   lastName: string;
   gender: string | null;
+  guardianName?: string | null;
   guardianPhone: string | null;
   guardianEmail: string | null;
+  upi?: string | null;
+  dateOfBirth?: string | null;
+  residence?: string | null;
   stream: { id: string; name: string; classLevel: { name: string } };
 }
 
@@ -269,4 +285,142 @@ export interface TermReportResponse {
   subjects: { code: string; subject: string }[];
   summary: { count: number; mean: number | null; highest: number | null; lowest: number | null; passRate: number | null };
   results: TermStudentResult[];
+}
+
+// ---- Basic education: class analysis, report forms, learner records ------------------------------
+
+export interface Letterhead {
+  name: string;
+  address: string | null;
+  motto: string | null;
+  email: string | null;
+  phone: string | null;
+  principalName: string | null;
+  county: string | null;
+}
+
+export interface ScaleRow {
+  grade: string;
+  minPercent: number;
+  maxPercent: number;
+  points: number | null;
+  descriptor: string | null;
+}
+
+export interface GroupStat {
+  group: string;
+  learners: number;
+  mean: number | null;
+  difference: number | null;
+  level: string | null;
+}
+export interface SubjectRankRow {
+  position: number;
+  subject: string;
+  code: string;
+  mean: number | null;
+  level: string | null;
+  counted: number;
+}
+export interface SubjectGenderRow {
+  subject: string;
+  code: string;
+  female: number | null;
+  male: number | null;
+  class: number | null;
+  femaleDifference: number | null;
+  maleDifference: number | null;
+}
+export interface DistributionRow {
+  group: string;
+  counts: Record<string, number>;
+  percents: Record<string, number>;
+  total: number;
+}
+export interface ClassAnalysis {
+  learners: number;
+  classMean: number | null;
+  classLevel: string | null;
+  subjectRanking: SubjectRankRow[];
+  genderOverall: GroupStat[];
+  genderBySubject: SubjectGenderRow[];
+  levelOrder: string[];
+  distribution: DistributionRow[];
+  withoutResult: number;
+}
+export interface ClassAnalysisResponse {
+  school: Letterhead;
+  exam: ResultsResponse["exam"] & { scale: ScaleRow[] };
+  subjects: ResultsResponse["subjects"];
+  results: StudentResult[];
+  analysis: ClassAnalysis;
+}
+
+export interface FormCell {
+  percent: number | null;
+  level: string | null;
+  status: MarkStatus;
+}
+export interface ReportForm {
+  studentId: string;
+  name: string;
+  admissionNumber: string;
+  upi: string | null;
+  gender: string | null;
+  grade: string;
+  stream: string;
+  rows: { learningArea: string; code: string; mid: FormCell | null; end: FormCell | null; remark: string }[];
+  totals: { total: number; average: number | null; overallLevel: string | null; points: number | null; position: number | null };
+  attendance: { daysOpen: number; daysPresent: number | null } | null;
+  facilitatorRemark: string;
+  remarkIsSuggested: boolean;
+  headTeacherRemark: string | null;
+}
+export interface ReportFormsResponse {
+  school: Letterhead;
+  term: { name: string; word: string; year: string };
+  closing: string;
+  opening: string | null;
+  scale: ScaleRow[];
+  examNames: { mid: string | null; end: string };
+  outOf: number;
+  forms: ReportForm[];
+}
+
+export interface LearnerRecord {
+  studentId: string;
+  name: string;
+  admissionNumber: string;
+  daysOpen: number | null;
+  daysPresent: number | null;
+  classTeacherComment: string;
+  headTeacherComment: string;
+  cocurricular: string;
+}
+export interface LearnerRecordsResponse {
+  stream: { id: string; name: string };
+  canEditHeadRemark: boolean;
+  learners: LearnerRecord[];
+}
+
+export interface SchoolProfile {
+  id: string;
+  name: string;
+  code: string;
+  curriculum: Curriculum;
+  schoolType: SchoolType;
+  address: string | null;
+  motto: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  county: string | null;
+  subCounty: string | null;
+  category: string | null;
+  genderIntake: string | null;
+  residence: string | null;
+  knecCode: string | null;
+  nemisCode: string | null;
+  principalName: string | null;
+  passMark: number;
+  supportThreshold: number;
 }

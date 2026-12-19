@@ -1,0 +1,35 @@
+import type { Role } from "../middleware/auth.js";
+
+/**
+ * Who may do what, in one place. Routes name a group here instead of listing roles, so adding a
+ * role means deciding its groups once rather than hunting through every route.
+ *
+ * - LEADERSHIP: runs the school. Sees everything, reviews reports, writes the headteacher's remark.
+ * - ACADEMIC_OFFICE: runs examinations, publishes results, messages guardians.
+ * - LEARNER_ADMIN: admits and edits learners.
+ * - MARK_ENTRY: may type marks (a teacher still only for the classes and subjects assigned to them).
+ * - RESULT_VIEWERS: may look at results and analysis.
+ * - REPORT_AUTHORS / REPORT_REVIEWERS: the teacher-to-principal reporting workflow.
+ */
+export const LEADERSHIP: Role[] = ["SCHOOL_ADMIN", "PRINCIPAL", "DEPUTY_PRINCIPAL"];
+export const ACADEMIC_OFFICE: Role[] = [...LEADERSHIP, "DIRECTOR_OF_STUDIES", "EXAM_OFFICER"];
+export const LEARNER_ADMIN: Role[] = [...LEADERSHIP, "REGISTRAR", "EXAM_OFFICER"];
+export const MARK_ENTRY: Role[] = [...ACADEMIC_OFFICE, "HOD", "TEACHER"];
+export const RESULT_VIEWERS: Role[] = [...ACADEMIC_OFFICE, "HOD", "TEACHER"];
+export const REPORT_AUTHORS: Role[] = ["TEACHER", "HOD", "EXAM_OFFICER", "DIRECTOR_OF_STUDIES", "REGISTRAR"];
+export const REPORT_REVIEWERS: Role[] = [...LEADERSHIP, "DIRECTOR_OF_STUDIES"];
+
+/** Roles that can create other administrator accounts. A deputy cannot promote anyone to their own level or above. */
+export const ACCOUNT_OWNERS: Role[] = ["SCHOOL_ADMIN", "PRINCIPAL"];
+export const PRIVILEGED_ROLES: Role[] = ["SCHOOL_ADMIN", "PRINCIPAL"];
+
+/** Users whose view is limited to the classes and subjects assigned to them. */
+export function isAssignmentScoped(role: Role): boolean {
+  return role === "TEACHER";
+}
+
+export function canCreateRole(creator: Role, target: Role): boolean {
+  if (creator === "SUPER_ADMIN") return true;
+  if (PRIVILEGED_ROLES.includes(target)) return ACCOUNT_OWNERS.includes(creator);
+  return true;
+}

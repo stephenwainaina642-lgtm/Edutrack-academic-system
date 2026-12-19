@@ -9,6 +9,7 @@ import { errorHandler } from "./middleware/error.js";
 import { authRouter } from "./routes/auth.js";
 import { dashboardRouter } from "./routes/dashboard.js";
 import { examsRouter } from "./routes/exams.js";
+import { formsRouter } from "./routes/forms.js";
 import { platformRouter } from "./routes/platform.js";
 import { marksRouter } from "./routes/marks.js";
 import { messagesRouter } from "./routes/messages.js";
@@ -28,6 +29,7 @@ export function createApp() {
   app.use("/api/dashboard", dashboardRouter);
   app.use("/api/students", studentsRouter);
   app.use("/api/exams", examsRouter);
+  app.use("/api/forms", formsRouter);
   app.use("/api/marks", marksRouter);
   app.use("/api/reports", reportsRouter);
   app.use("/api/setup", setupRouter);

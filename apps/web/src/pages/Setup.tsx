@@ -315,6 +315,9 @@ const ROLES = [
   { value: "TEACHER", label: "Teacher" },
   { value: "HOD", label: "Head of department" },
   { value: "EXAM_OFFICER", label: "Exam officer" },
+  { value: "REGISTRAR", label: "Registrar" },
+  { value: "DIRECTOR_OF_STUDIES", label: "Director of studies" },
+  { value: "DEPUTY_PRINCIPAL", label: "Deputy principal" },
   { value: "PRINCIPAL", label: "Principal" },
   { value: "SCHOOL_ADMIN", label: "School admin" },
 ];

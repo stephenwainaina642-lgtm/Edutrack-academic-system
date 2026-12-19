@@ -5,6 +5,7 @@ import { audit } from "../lib/audit.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf } from "../middleware/auth.js";
 import { computeStudentRecord, studentScope, teacherStreamIds } from "../services/results.js";
+import { LEADERSHIP, LEARNER_ADMIN } from "../services/permissions.js";
 
 export const studentsRouter = Router();
 
@@ -30,13 +31,17 @@ const createSchema = z.object({
   lastName: z.string().min(1),
   gender: z.enum(["M", "F"]).optional(),
   streamId: z.string().min(1),
+  guardianName: z.string().trim().max(120).optional(),
   guardianPhone: z.string().optional(),
   guardianEmail: z.string().email().optional(),
+  upi: z.string().trim().min(1).max(40).optional(),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use the date format YYYY-MM-DD").optional(),
+  residence: z.enum(["DAY", "BOARDING"]).optional(),
 });
 
 studentsRouter.post(
   "/",
-  requireRole("SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER"),
+  requireRole(...LEARNER_ADMIN),
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
@@ -49,7 +54,13 @@ studentsRouter.post(
       where: { schoolId_admissionNumber: { schoolId, admissionNumber: data.admissionNumber } },
     });
     if (existing) return res.status(409).json({ error: "Admission number already exists" });
-    const student = await prisma.student.create({ data: { ...data, schoolId } });
+    if (data.upi && (await prisma.student.findUnique({ where: { schoolId_upi: { schoolId, upi: data.upi } } }))) {
+      return res.status(409).json({ error: "That UPI belongs to another learner" });
+    }
+    const { dateOfBirth, ...rest } = data;
+    const student = await prisma.student.create({
+      data: { ...rest, dateOfBirth: dateOfBirth ? new Date(`${dateOfBirth}T00:00:00Z`) : null, schoolId },
+    });
     await audit({ schoolId, userId: req.user!.id, action: "student.create", entity: "Student", entityId: student.id });
     res.status(201).json({ student });
   }),
@@ -65,8 +76,12 @@ const importSchema = z.object({
         gender: z.string().trim().optional(),
         className: z.string().trim().min(1),
         streamName: z.string().trim().min(1),
+        guardianName: z.string().trim().optional(),
         guardianPhone: z.string().trim().optional(),
         guardianEmail: z.string().trim().optional(),
+        upi: z.string().trim().optional(),
+        dateOfBirth: z.string().trim().optional(),
+        residence: z.string().trim().optional(),
       }),
     )
     .min(1)
@@ -76,7 +91,7 @@ const importSchema = z.object({
 /** Bulk create learners. Rows that cannot be created are returned with a reason; the rest are saved. */
 studentsRouter.post(
   "/import",
-  requireRole("SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER"),
+  requireRole(...LEARNER_ADMIN),
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
@@ -101,9 +116,17 @@ studentsRouter.post(
       lastName: string;
       gender: string | null;
       streamId: string;
+      guardianName: string | null;
       guardianPhone: string | null;
       guardianEmail: string | null;
+      upi: string | null;
+      dateOfBirth: Date | null;
+      residence: string | null;
     }[] = [];
+    const upis = rows.map((r) => r.upi).filter((u): u is string => !!u);
+    const takenUpi = new Set(
+      (await prisma.student.findMany({ where: { schoolId, upi: { in: upis } }, select: { upi: true } })).map((x) => x.upi),
+    );
 
     rows.forEach((r, i) => {
       const rowNo = i + 1;
@@ -116,7 +139,22 @@ studentsRouter.post(
         skipped.push({ row: rowNo, admissionNumber: r.admissionNumber, reason: "Admission number already exists or is repeated in the file" });
         return;
       }
+      if (r.upi && takenUpi.has(r.upi)) {
+        skipped.push({ row: rowNo, admissionNumber: r.admissionNumber, reason: `UPI ${r.upi} already belongs to another learner or is repeated in the file` });
+        return;
+      }
+      let dob: Date | null = null;
+      if (r.dateOfBirth) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(r.dateOfBirth);
+        dob = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+        if (!dob || Number.isNaN(dob.getTime())) {
+          skipped.push({ row: rowNo, admissionNumber: r.admissionNumber, reason: `Date of birth "${r.dateOfBirth}" is not valid. Use YYYY-MM-DD` });
+          return;
+        }
+      }
       taken.add(r.admissionNumber);
+      if (r.upi) takenUpi.add(r.upi);
+      const residence = r.residence ? r.residence.toUpperCase() : "";
       toCreate.push({
         schoolId,
         admissionNumber: r.admissionNumber,
@@ -124,6 +162,10 @@ studentsRouter.post(
         lastName: r.lastName,
         gender: r.gender ? r.gender.charAt(0).toUpperCase() : null,
         streamId,
+        guardianName: r.guardianName || null,
+        upi: r.upi || null,
+        dateOfBirth: dob,
+        residence: residence === "DAY" || residence === "BOARDING" ? residence : null,
         guardianPhone: r.guardianPhone || null,
         guardianEmail: r.guardianEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.guardianEmail) ? r.guardianEmail : null,
       });
@@ -161,7 +203,7 @@ studentsRouter.get(
 
 studentsRouter.delete(
   "/:id",
-  requireRole("SCHOOL_ADMIN", "PRINCIPAL"),
+  requireRole(...LEADERSHIP, "REGISTRAR"),
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;

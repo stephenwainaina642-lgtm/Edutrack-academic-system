@@ -18,7 +18,21 @@ interface EditRow {
   origScore: string;
   origStatus: MarkStatus;
   origComps: Record<string, string>;
+  /** Early years: the learner's level (EE, ME, AE, BE) instead of a typed mark. */
+  levelMode: boolean;
+  level: string;
+  origLevel: string;
   serverError?: string;
+}
+
+type LevelDef = NonNullable<SheetResponse["examSubject"]["levels"]>[number];
+
+/** The level a stored mark falls in, so a level saved earlier shows up again as the same level. */
+function levelOf(score: number, max: number, levels: LevelDef[]): string {
+  if (!(max > 0) || !Number.isFinite(score)) return "";
+  const percent = (score / max) * 100;
+  const sorted = [...levels].sort((a, b) => b.minPercent - a.minPercent);
+  return (sorted.find((l) => percent >= l.minPercent) ?? sorted[sorted.length - 1])?.grade ?? "";
 }
 
 const STATUSES: { value: MarkStatus; label: string }[] = [
@@ -31,7 +45,7 @@ const STATUSES: { value: MarkStatus; label: string }[] = [
 const blankComps = (defs: ComponentDef[]) => Object.fromEntries(defs.map((d) => [d.name, ""]));
 const filled = (v: string) => v.trim() !== "";
 
-function toEdit(r: SheetRow, defs: ComponentDef[]): EditRow {
+function toEdit(r: SheetRow, defs: ComponentDef[], levels: LevelDef[] | null, max: number): EditRow {
   const score = r.score === null ? "" : String(r.score);
   const comps = blankComps(defs);
   for (const c of r.components ?? []) {
@@ -41,6 +55,7 @@ function toEdit(r: SheetRow, defs: ComponentDef[]): EditRow {
   if (defs.length > 0 && (status === "PRESENT" || status === "MISSING")) {
     status = Object.values(comps).some(filled) ? "PRESENT" : "MISSING";
   }
+  const level = levels && status === "PRESENT" && r.score !== null ? levelOf(Number(r.score), max, levels) : "";
   return {
     studentId: r.studentId,
     admissionNumber: r.admissionNumber,
@@ -52,6 +67,9 @@ function toEdit(r: SheetRow, defs: ComponentDef[]): EditRow {
     origScore: score,
     origStatus: status,
     origComps: { ...comps },
+    levelMode: levels !== null,
+    level,
+    origLevel: level,
   };
 }
 
@@ -74,6 +92,7 @@ function localError(r: EditRow, defs: ComponentDef[], max: number): string | nul
     }
     return null;
   }
+  if (r.levelMode) return r.level ? null : "Choose a level";
   if (r.score.trim() === "") return "Enter a score";
   const n = Number(r.score);
   if (!Number.isFinite(n)) return "Not a number";
@@ -84,6 +103,7 @@ function localError(r: EditRow, defs: ComponentDef[], max: number): string | nul
 
 function isDirty(r: EditRow, defs: ComponentDef[]): boolean {
   if (r.status !== r.origStatus) return true;
+  if (r.levelMode) return r.status === "PRESENT" && r.level !== r.origLevel;
   if (defs.length > 0) return defs.some((d) => (r.comps[d.name] ?? "") !== (r.origComps[d.name] ?? ""));
   return r.status === "PRESENT" && r.score !== r.origScore;
 }
@@ -146,6 +166,10 @@ export function Marks() {
   const sheet = useFetch<SheetResponse>(sheetPath);
   const defs = useMemo(() => sheet.data?.examSubject.components ?? [], [sheet.data]);
   const hasComps = defs.length > 0;
+  const levels = useMemo(
+    () => (sheet.data?.examSubject.entryMode === "LEVELS" && !hasComps ? (sheet.data.examSubject.levels ?? []) : null),
+    [sheet.data, hasComps],
+  );
 
   const [rows, setRows] = useState<EditRow[]>([]);
   const [saving, setSaving] = useState(false);
@@ -153,10 +177,10 @@ export function Marks() {
   const [importReport, setImportReport] = useState<{ applied: number; blank: number; issues: ImportIssue[] } | null>(null);
 
   useEffect(() => {
-    setRows(sheet.data ? sheet.data.sheet.map((r) => toEdit(r, sheet.data!.examSubject.components)) : []);
+    setRows(sheet.data ? sheet.data.sheet.map((r) => toEdit(r, sheet.data!.examSubject.components, levels, sheet.data!.examSubject.maxMarks)) : []);
     setMessage(null);
     setImportReport(null);
-  }, [sheet.data]);
+  }, [sheet.data, levels]);
 
   const max = sheet.data?.examSubject.maxMarks ?? 100;
   const dirty = rows.filter((r) => isDirty(r, defs));
@@ -184,6 +208,10 @@ export function Marks() {
     else patch(r.studentId, { score: value, status: "PRESENT" });
   }
 
+  function onLevel(r: EditRow, level: string) {
+    patch(r.studentId, { level, score: "", status: level ? "PRESENT" : "MISSING" });
+  }
+
   function onComp(r: EditRow, name: string, value: string) {
     const comps = { ...r.comps, [name]: value };
     patch(r.studentId, { comps, status: Object.values(comps).some(filled) ? "PRESENT" : "MISSING" });
@@ -194,6 +222,7 @@ export function Marks() {
     patch(r.studentId, {
       status,
       score: status === "PRESENT" ? r.score : "",
+      level: status === "PRESENT" ? r.level : "",
       comps: clear ? blankComps(defs) : r.comps,
     });
   }
@@ -228,6 +257,9 @@ export function Marks() {
             })),
           };
         }
+        if (r.levelMode) {
+          return r.status === "PRESENT" ? { studentId: r.studentId, status: "PRESENT", level: r.level } : { studentId: r.studentId, status: r.status };
+        }
         return { studentId: r.studentId, status: r.status, score: r.status === "PRESENT" ? Number(r.score) : null };
       });
       const res = await api<{ saved: number; rejected: { studentId: string; error: string }[] }>(`/marks/${examSubject.id}`, {
@@ -240,7 +272,7 @@ export function Marks() {
           if (!isDirty(r, defs)) return r;
           const err = rejected.get(r.studentId);
           if (err) return { ...r, serverError: err };
-          return { ...r, origScore: r.score, origStatus: r.status, origComps: { ...r.comps } };
+          return { ...r, origScore: r.score, origStatus: r.status, origComps: { ...r.comps }, origLevel: r.level };
         }),
       );
       setMessage(
@@ -290,6 +322,7 @@ export function Marks() {
             ...r,
             status: u.status,
             score: u.score === null ? "" : String(u.score),
+            level: r.levelMode && levels && u.score !== null && u.status === "PRESENT" ? levelOf(u.score, max, levels) : r.levelMode ? "" : r.level,
             comps: u.comps ? { ...blankComps(defs), ...u.comps } : clear ? blankComps(defs) : r.comps,
             serverError: undefined,
           };
@@ -422,6 +455,8 @@ export function Marks() {
                         ))}
                         <th className="num">Total / {max}</th>
                       </>
+                    ) : levels ? (
+                      <th>Level</th>
                     ) : (
                       <th className="num">Score / {max}</th>
                     )}
@@ -456,6 +491,18 @@ export function Marks() {
                             ))}
                             <td className="num strong">{t === null ? "–" : t}</td>
                           </>
+                        ) : levels ? (
+                          <td>
+                            <select value={r.level} disabled={locked} onChange={(e) => onLevel(r, e.target.value)} aria-label={`Level for ${r.name}`}>
+                              <option value="">Choose a level</option>
+                              {levels.map((l) => (
+                                <option key={l.grade} value={l.grade}>
+                                  {l.grade}
+                                  {l.descriptor ? ` - ${l.descriptor}` : ""}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
                         ) : (
                           <td className="num">
                             <input

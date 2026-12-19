@@ -1,3 +1,5 @@
+import { SCHOOL_TYPE_OPTIONS, schoolTypeLabel } from "../lib/schoolTypes";
+import type { SchoolType } from "../lib/types";
 import { useState, type FormEvent } from "react";
 import { Empty, Field, Notice, Tile } from "../components/ui";
 import { api } from "../lib/api";
@@ -9,6 +11,7 @@ interface PlatformSchool {
   code: string;
   county: string | null;
   curriculum: "KCSE_844" | "CBC_CBE";
+  schoolType?: SchoolType;
   status: "ACTIVE" | "SUSPENDED";
   suspendedReason: string | null;
   contactEmail: string | null;
@@ -175,7 +178,7 @@ function OnboardForm({ onCreated }: { onCreated: (c: Credentials) => void }) {
     name: "",
     code: "",
     county: "",
-    curriculum: "KCSE_844",
+    schoolType: "SECONDARY_844" as SchoolType,
     contactEmail: "",
     contactPhone: "",
     firstName: "",
@@ -197,7 +200,7 @@ function OnboardForm({ onCreated }: { onCreated: (c: Credentials) => void }) {
           name: f.name,
           code: f.code || undefined,
           county: f.county,
-          curriculum: f.curriculum,
+          schoolType: f.schoolType,
           contactEmail: f.contactEmail,
           contactPhone: f.contactPhone,
           admin: { firstName: f.firstName, lastName: f.lastName, email: f.email },
@@ -223,11 +226,11 @@ function OnboardForm({ onCreated }: { onCreated: (c: Credentials) => void }) {
           <Field label="School name">
             <input value={f.name} onChange={set("name")} required minLength={3} />
           </Field>
-          <Field label="Curriculum">
-            <select value={f.curriculum} onChange={set("curriculum")}>
-              {CURRICULA.map((c) => (
+          <Field label="Type of school">
+            <select value={f.schoolType} onChange={set("schoolType")}>
+              {SCHOOL_TYPE_OPTIONS.map((c) => (
                 <option key={c.value} value={c.value}>
-                  {c.label}
+                  {c.label} ({c.hint})
                 </option>
               ))}
             </select>
@@ -287,7 +290,7 @@ function SchoolRow({
           </div>
         </td>
         <td>{s.code}</td>
-        <td>{s.curriculum === "CBC_CBE" ? "CBC / CBE" : "8-4-4"}</td>
+        <td>{s.schoolType ? schoolTypeLabel(s.schoolType) : s.curriculum === "CBC_CBE" ? "CBC / CBE" : "8-4-4"}</td>
         <td className="num">{s.students}</td>
         <td className="num">{s.staff}</td>
         <td className="num">{s.exams}</td>

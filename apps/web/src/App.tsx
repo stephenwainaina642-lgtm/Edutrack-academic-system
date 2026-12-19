@@ -2,12 +2,18 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { useAuth } from "./lib/auth";
 import { Account } from "./pages/Account";
+import { ClassAnalysis } from "./pages/ClassAnalysis";
+import { ClassRecords } from "./pages/ClassRecords";
+import { Classes } from "./pages/Classes";
 import { Dashboard } from "./pages/Dashboard";
 import { Exams } from "./pages/Exams";
 import { Insights } from "./pages/Insights";
 import { Login } from "./pages/Login";
 import { Marks } from "./pages/Marks";
 import { Platform } from "./pages/Platform";
+import { Promotion } from "./pages/Promotion";
+import { ReportForms } from "./pages/ReportForms";
+import { SchoolProfile } from "./pages/SchoolProfile";
 import { Reports } from "./pages/Reports";
 import { Results } from "./pages/Results";
 import { Setup } from "./pages/Setup";
@@ -39,6 +45,12 @@ export function App() {
         <Route path="results" element={<Results />} />
         <Route path="term-reports" element={<TermReports />} />
         <Route path="insights" element={<Insights />} />
+        <Route path="class-analysis" element={<ClassAnalysis />} />
+        <Route path="report-forms" element={<ReportForms />} />
+        <Route path="class-records" element={<ClassRecords />} />
+        <Route path="classes" element={<Classes />} />
+        <Route path="promotion" element={<Promotion />} />
+        <Route path="school-profile" element={<SchoolProfile />} />
         <Route path="exams" element={<Exams />} />
         <Route path="students" element={<Students />} />
         <Route path="setup" element={<Setup />} />

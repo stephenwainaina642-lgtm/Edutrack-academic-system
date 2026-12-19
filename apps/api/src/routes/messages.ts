@@ -16,11 +16,12 @@ import {
   smsConfigured,
   type ResultMessageInput,
 } from "../services/messaging.js";
+import { ACADEMIC_OFFICE } from "../services/permissions.js";
 
 export const messagesRouter = Router();
 
 // Results go to guardians, so only people who manage results can send them.
-messagesRouter.use(requireRole("SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER"));
+messagesRouter.use(requireRole(...ACADEMIC_OFFICE));
 
 const MAX_PER_SEND = 500;
 

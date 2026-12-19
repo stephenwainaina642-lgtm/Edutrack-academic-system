@@ -4,10 +4,11 @@ import { prisma } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf } from "../middleware/auth.js";
+import { REPORT_AUTHORS, REPORT_REVIEWERS } from "../services/permissions.js";
 
 export const reportsRouter = Router();
 
-const REVIEWERS = ["PRINCIPAL", "SCHOOL_ADMIN"] as const;
+const REVIEWERS = REPORT_REVIEWERS;
 
 reportsRouter.get(
   "/",
@@ -15,7 +16,7 @@ reportsRouter.get(
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
     const user = req.user!;
-    const seesAll = user.role === "PRINCIPAL" || user.role === "SCHOOL_ADMIN" || user.role === "SUPER_ADMIN";
+    const seesAll = user.role === "SUPER_ADMIN" || REPORT_REVIEWERS.includes(user.role);
     const reports = await prisma.teacherReport.findMany({
       where: { schoolId, ...(seesAll ? {} : { authorId: user.id }) },
       orderBy: { updatedAt: "desc" },
@@ -33,7 +34,7 @@ const draftSchema = z.object({
 
 reportsRouter.post(
   "/",
-  requireRole("TEACHER", "HOD", "EXAM_OFFICER"),
+  requireRole(...REPORT_AUTHORS),
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;

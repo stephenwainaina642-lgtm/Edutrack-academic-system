@@ -12,6 +12,7 @@ import {
   teacherStreamIds,
   type ResultScope,
 } from "../services/results.js";
+import { ACADEMIC_OFFICE, RESULT_VIEWERS } from "../services/permissions.js";
 
 export const examsRouter = Router();
 
@@ -22,9 +23,12 @@ async function scopeFor(req: Request): Promise<ResultScope> {
   return { streamId, allowedStreamIds };
 }
 
-function passMarkOf(req: Request): number {
+/** An explicit ?passMark wins; otherwise the school's own pass mark (default 50). */
+async function passMarkOf(req: Request, schoolId: string): Promise<number> {
   const n = Number(req.query.passMark);
-  return Number.isFinite(n) && n > 0 && n <= 100 ? n : 50;
+  if (Number.isFinite(n) && n > 0 && n <= 100) return n;
+  const school = await prisma.school.findUnique({ where: { id: schoolId }, select: { passMark: true } });
+  return school?.passMark ?? 50;
 }
 
 examsRouter.get(
@@ -67,7 +71,7 @@ const createSchema = z.object({
 
 examsRouter.post(
   "/",
-  requireRole("SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER"),
+  requireRole(...ACADEMIC_OFFICE),
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
@@ -125,7 +129,7 @@ const ORDER = ["DRAFT", "OPEN", "MARKING", "VALIDATED", "PUBLISHED", "CLOSED"] a
 
 examsRouter.patch(
   "/:examId/status",
-  requireRole("SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER"),
+  requireRole(...ACADEMIC_OFFICE),
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
@@ -220,7 +224,7 @@ const termReportSchema = z.object({
  */
 examsRouter.get(
   "/term-report",
-  requireRole("SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER", "HOD", "TEACHER"),
+  requireRole(...RESULT_VIEWERS),
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
@@ -233,7 +237,7 @@ examsRouter.get(
     }
     const [school, result] = await Promise.all([
       prisma.school.findUnique({ where: { id: schoolId }, select: { name: true, county: true } }),
-      computeTermResults(schoolId, ids.map((examId, i) => ({ examId, weight: weights[i] })), await scopeFor(req), passMarkOf(req)),
+      computeTermResults(schoolId, ids.map((examId, i) => ({ examId, weight: weights[i] })), await scopeFor(req), await passMarkOf(req, schoolId)),
     ]);
     if (!school) return res.status(404).json({ error: "School not found" });
     if (!result.ok) return res.status(result.code).json({ error: result.message });
@@ -247,7 +251,7 @@ examsRouter.get(
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
-    const data = await computeExamResults(schoolId, req.params.examId, await scopeFor(req), passMarkOf(req));
+    const data = await computeExamResults(schoolId, req.params.examId, await scopeFor(req), await passMarkOf(req, schoolId));
     if (!data) return res.status(404).json({ error: "Exam not found" });
     res.json(data);
   }),
@@ -259,7 +263,7 @@ examsRouter.get(
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
-    const data = await computeSubjectAnalysis(schoolId, req.params.examId, await scopeFor(req), passMarkOf(req));
+    const data = await computeSubjectAnalysis(schoolId, req.params.examId, await scopeFor(req), await passMarkOf(req, schoolId));
     if (!data) return res.status(404).json({ error: "Exam not found" });
     res.json(data);
   }),
@@ -268,7 +272,7 @@ examsRouter.get(
 /** Everything needed to print report cards: school, exam, class means and each learner's results. */
 examsRouter.get(
   "/:examId/report-cards",
-  requireRole("SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER", "HOD", "TEACHER"),
+  requireRole(...RESULT_VIEWERS),
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;

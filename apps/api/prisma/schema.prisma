@@ -19,9 +19,55 @@ enum Role {
   SUPER_ADMIN
   SCHOOL_ADMIN
   PRINCIPAL
+  DEPUTY_PRINCIPAL
+  DIRECTOR_OF_STUDIES
   HOD
   EXAM_OFFICER
+  REGISTRAR
   TEACHER
+}
+
+// What a school offers. Decides the class levels, learning areas and grade scales it starts with.
+enum SchoolType {
+  PRIMARY // PP1 to Grade 6
+  JUNIOR // Grade 7 to 9
+  BASIC_EDUCATION // PP1 to Grade 9
+  SECONDARY_844 // Form 1 to 4
+}
+
+// Stage of the Kenyan education system a class level belongs to.
+enum LevelPhase {
+  PRE_PRIMARY // PP1, PP2
+  LOWER_PRIMARY // Grade 1 to 3
+  UPPER_PRIMARY // Grade 4 to 6
+  JUNIOR_SCHOOL // Grade 7 to 9
+  SECONDARY_844 // Form 1 to 4
+}
+
+// MARKS: teachers type a score. LEVELS: teachers pick EE/ME/AE/BE (early years).
+enum EntryMode {
+  MARKS
+  LEVELS
+}
+
+// How a learner's overall grade is found: from the mean percentage or from mean points (KCSE).
+enum MeanMethod {
+  PERCENT
+  POINTS
+}
+
+// Which subjects count towards a learner's mean. BEST_SEVEN is the KCSE cluster rule.
+enum SubjectRule {
+  ALL
+  BEST_SEVEN
+}
+
+enum SubjectGroup {
+  COMPULSORY
+  SCIENCE
+  HUMANITY
+  APPLIED
+  OTHER
 }
 
 enum Curriculum {
@@ -82,8 +128,22 @@ model School {
   name       String
   code       String     @unique
   curriculum Curriculum @default(KCSE_844)
+  schoolType SchoolType @default(SECONDARY_844)
   county     String?
   createdAt  DateTime   @default(now())
+
+  // School profile, shown on report cards and used by analysis.
+  motto            String?
+  address          String?
+  subCounty        String?
+  category         String? // National, Extra-County, County, Sub-County, Private
+  genderIntake     String? // BOYS, GIRLS, MIXED
+  residence        String? // DAY, BOARDING, MIXED
+  knecCode         String?
+  nemisCode        String?
+  principalName    String?
+  passMark         Float    @default(50)
+  supportThreshold Float    @default(40)
 
   // Platform administration: a suspended school's users cannot sign in or use the API.
   status          SchoolStatus @default(ACTIVE)
@@ -103,6 +163,7 @@ model School {
   auditLogs       AuditLog[]
   notifications   Notification[]
   messages        MessageLog[]
+  learnerRecords  LearnerTermRecord[]
 }
 
 model User {
@@ -118,6 +179,7 @@ model User {
   // Set for accounts created with a temporary password; cleared when the user chooses their own.
   mustChangePassword Boolean   @default(false)
   lastLoginAt        DateTime?
+  classStreams       Stream[]  @relation("ClassTeacher")
   departmentId String?
   department   Department? @relation(fields: [departmentId], references: [id])
   createdAt    DateTime @default(now())
@@ -166,7 +228,8 @@ model Term {
   startDate      DateTime
   endDate        DateTime
 
-  exams Exam[]
+  exams          Exam[]
+  learnerRecords LearnerTermRecord[]
 
   @@unique([academicYearId, name])
 }
@@ -178,8 +241,11 @@ model ClassLevel {
   school   School @relation(fields: [schoolId], references: [id])
   name     String
   order    Int
+  phase    LevelPhase @default(SECONDARY_844)
 
-  streams Stream[]
+  streams  Stream[]
+  offered  ClassLevelSubject[]
+  exams    Exam[]
 
   @@unique([schoolId, name])
 }
@@ -189,6 +255,8 @@ model Stream {
   classLevelId String
   classLevel   ClassLevel @relation(fields: [classLevelId], references: [id])
   name         String // "East", "A"
+  classTeacherId String?
+  classTeacher   User?  @relation("ClassTeacher", fields: [classTeacherId], references: [id])
 
   students    Student[]
   assignments TeacherAssignment[]
@@ -205,7 +273,9 @@ model Subject {
   code         String // KNEC code, e.g. "121"
   name         String
   compulsory   Boolean     @default(false)
+  group        SubjectGroup @default(OTHER)
 
+  levels          ClassLevelSubject[]
   assignments     TeacherAssignment[]
   examSubjects    ExamSubject[]
   studentSubjects StudentSubject[]
@@ -223,16 +293,23 @@ model Student {
   gender          String?
   streamId        String
   stream          Stream   @relation(fields: [streamId], references: [id])
+  guardianName    String?
   guardianPhone   String?
   guardianEmail   String?
+  upi             String? // NEMIS Unique Personal Identifier
+  dateOfBirth     DateTime?
+  residence       String? // DAY or BOARDING
   active          Boolean  @default(true)
+  exitReason      String? // GRADUATED, TRANSFERRED, WITHDRAWN
   createdAt       DateTime @default(now())
 
+  termRecords LearnerTermRecord[]
   marks    Mark[]
   subjects StudentSubject[]
   messages MessageLog[]
 
   @@unique([schoolId, admissionNumber])
+  @@unique([schoolId, upi])
   @@index([streamId])
 }
 
@@ -261,6 +338,40 @@ model TeacherAssignment {
   @@unique([teacherId, subjectId, streamId])
 }
 
+// Which learning areas a class level offers. A level with no rows here has no restriction.
+model ClassLevelSubject {
+  id           String     @id @default(cuid())
+  classLevelId String
+  classLevel   ClassLevel @relation(fields: [classLevelId], references: [id], onDelete: Cascade)
+  subjectId    String
+  subject      Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([classLevelId, subjectId])
+}
+
+// The non-exam part of a learner's term report: attendance, comments, competencies and values.
+model LearnerTermRecord {
+  id                  String   @id @default(cuid())
+  schoolId            String
+  school              School   @relation(fields: [schoolId], references: [id])
+  studentId           String
+  student             Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  termId              String
+  term                Term     @relation(fields: [termId], references: [id])
+  daysOpen            Int?
+  daysPresent         Int?
+  classTeacherComment String?
+  headTeacherComment  String?
+  competencies        Json? // [{ name, level }]
+  values              Json? // [{ name, level }]
+  cocurricular        String?
+  updatedById         String?
+  updatedAt           DateTime @updatedAt
+
+  @@unique([studentId, termId])
+  @@index([schoolId, termId])
+}
+
 // School-defined grade boundaries, weightings and rounding/ranking policy.
 model GradeScale {
   id            String        @id @default(cuid())
@@ -272,6 +383,9 @@ model GradeScale {
   decimals      Int           @default(0)
   rankingPolicy RankingPolicy @default(COMPETITION)
   isDefault     Boolean       @default(false)
+  entryMode     EntryMode     @default(MARKS)
+  meanMethod    MeanMethod    @default(PERCENT)
+  subjectRule   SubjectRule   @default(ALL)
 
   boundaries GradeBoundary[]
   exams      Exam[]
@@ -299,6 +413,9 @@ model Exam {
   term         Term       @relation(fields: [termId], references: [id])
   gradeScaleId String
   gradeScale   GradeScale @relation(fields: [gradeScaleId], references: [id])
+  // The class level this exam is set for. Null for older exams that cover the whole school.
+  classLevelId String?
+  classLevel   ClassLevel? @relation(fields: [classLevelId], references: [id])
   name         String // "Mid-Term 1", "End of Term"
   status       ExamStatus @default(DRAFT)
   startsOn     DateTime?

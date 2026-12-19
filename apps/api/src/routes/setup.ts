@@ -3,14 +3,16 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
-import { generateTempPassword } from "../services/schoolDefaults.js";
+import { SCHOOL_TYPES, curriculumOf, generateTempPassword, nextLevel, type SchoolType } from "../services/schoolDefaults.js";
+import { applySchoolType } from "../services/onboarding.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf } from "../middleware/auth.js";
 import { CBE_DEFAULT_BOUNDARIES, KCSE_DEFAULT_BOUNDARIES } from "../services/grading.js";
+import { LEADERSHIP, canCreateRole } from "../services/permissions.js";
 
 export const setupRouter = Router();
 
-const admin = requireRole("SCHOOL_ADMIN", "PRINCIPAL");
+const admin = requireRole(...LEADERSHIP);
 
 /** One call returning everything the admin screens and dropdowns need. */
 setupRouter.get(
@@ -23,7 +25,10 @@ setupRouter.get(
       prisma.classLevel.findMany({
         where: { schoolId },
         orderBy: { order: "asc" },
-        include: { streams: { orderBy: { name: "asc" } } },
+        include: {
+          streams: { orderBy: { name: "asc" } },
+          offered: { select: { subjectId: true } },
+        },
       }),
       prisma.subject.findMany({ where: { schoolId }, orderBy: { code: "asc" }, include: { department: true } }),
       prisma.department.findMany({ where: { schoolId }, orderBy: { name: "asc" } }),
@@ -166,7 +171,9 @@ const teacherSchema = z.object({
   lastName: z.string().min(1),
   // Leave blank and a temporary password is generated and shown once.
   password: z.string().min(8, "Temporary password must be at least 8 characters").optional().or(z.literal("")),
-  role: z.enum(["TEACHER", "HOD", "EXAM_OFFICER", "PRINCIPAL", "SCHOOL_ADMIN"]).default("TEACHER"),
+  role: z
+    .enum(["TEACHER", "HOD", "EXAM_OFFICER", "REGISTRAR", "DIRECTOR_OF_STUDIES", "DEPUTY_PRINCIPAL", "PRINCIPAL", "SCHOOL_ADMIN"])
+    .default("TEACHER"),
   departmentId: z.string().optional().nullable(),
 });
 
@@ -177,6 +184,9 @@ setupRouter.post(
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
     const data = teacherSchema.parse(req.body);
+    if (!canCreateRole(req.user!.role, data.role)) {
+      return res.status(403).json({ error: "Only the principal or school administrator can create administrator accounts" });
+    }
     const email = data.email.toLowerCase();
     if (await prisma.user.findUnique({ where: { email } })) {
       return res.status(409).json({ error: "A user with that email already exists" });
@@ -259,10 +269,21 @@ setupRouter.post(
       prisma.stream.findFirst({ where: { id: data.streamId, classLevel: { schoolId } } }),
     ]);
     if (!teacher || !subject || !stream) return res.status(400).json({ error: "Teacher, subject or stream not found" });
+    if (!teacher.active) return res.status(400).json({ error: "That staff account is deactivated" });
+    const offered = await offeredAt(stream.classLevelId, [subject.id]);
+    if (!offered.has(subject.id)) {
+      return res.status(400).json({ error: `${subject.name} is not offered in this class. Change what the class offers in Setup first.` });
+    }
     const exists = await prisma.teacherAssignment.findUnique({
       where: { teacherId_subjectId_streamId: data },
     });
     if (exists) return res.status(409).json({ error: "That assignment already exists" });
+    const replace = req.body?.replaceExisting === true;
+    if (replace) {
+      await prisma.teacherAssignment.deleteMany({
+        where: { subjectId: subject.id, streamId: stream.id, teacher: { schoolId } },
+      });
+    }
     const assignment = await prisma.teacherAssignment.create({ data });
     await audit({ schoolId, userId: req.user!.id, action: "assignment.create", entity: "TeacherAssignment", entityId: assignment.id });
     res.status(201).json({ assignment });
@@ -538,5 +559,354 @@ setupRouter.put(
       metadata: { streamId, added: toAdd.length, removed: toRemove.length },
     });
     res.json({ enrolled: wanted.length, added: toAdd.length, removed: toRemove.length });
+  }),
+);
+
+
+// ---- Class levels: stage, offered learning areas, class teachers -------------------------------
+
+/**
+ * Of these subjects, which does the class level offer? A level with no entries in the matrix has no
+ * restriction, so schools set up before learning areas were tied to levels keep working.
+ */
+async function offeredAt(classLevelId: string, subjectIds: string[]): Promise<Set<string>> {
+  const rows = await prisma.classLevelSubject.findMany({ where: { classLevelId }, select: { subjectId: true } });
+  if (rows.length === 0) return new Set(subjectIds);
+  const offered = new Set(rows.map((r) => r.subjectId));
+  return new Set(subjectIds.filter((id) => offered.has(id)));
+}
+
+const PHASES = ["PRE_PRIMARY", "LOWER_PRIMARY", "UPPER_PRIMARY", "JUNIOR_SCHOOL", "SECONDARY_844"] as const;
+
+setupRouter.patch(
+  "/class-levels/:id",
+  admin,
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const data = z
+      .object({ name: z.string().trim().min(1).optional(), order: z.number().int().min(0).optional(), phase: z.enum(PHASES).optional() })
+      .parse(req.body);
+    const found = await prisma.classLevel.findFirst({ where: { id: req.params.id, schoolId } });
+    if (!found) return res.status(404).json({ error: "Class not found" });
+    if (data.name && data.name !== found.name) {
+      const clash = await prisma.classLevel.findUnique({ where: { schoolId_name: { schoolId, name: data.name } } });
+      if (clash) return res.status(409).json({ error: "A class with that name already exists" });
+    }
+    const classLevel = await prisma.classLevel.update({ where: { id: found.id }, data });
+    await audit({ schoolId, userId: req.user!.id, action: "classLevel.update", entity: "ClassLevel", entityId: found.id });
+    res.json({ classLevel });
+  }),
+);
+
+/** Sets exactly which learning areas a class level offers. */
+setupRouter.put(
+  "/class-levels/:id/subjects",
+  admin,
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const { subjectIds } = z.object({ subjectIds: z.array(z.string().min(1)).max(100) }).parse(req.body);
+    const level = await prisma.classLevel.findFirst({ where: { id: req.params.id, schoolId } });
+    if (!level) return res.status(404).json({ error: "Class not found" });
+    const unique = [...new Set(subjectIds)];
+    const valid = await prisma.subject.findMany({ where: { schoolId, id: { in: unique } }, select: { id: true } });
+    if (valid.length !== unique.length) return res.status(400).json({ error: "One of the subjects was not found" });
+    await prisma.$transaction([
+      prisma.classLevelSubject.deleteMany({ where: { classLevelId: level.id } }),
+      prisma.classLevelSubject.createMany({ data: unique.map((subjectId) => ({ classLevelId: level.id, subjectId })) }),
+    ]);
+    await audit({ schoolId, userId: req.user!.id, action: "classLevel.subjects", entity: "ClassLevel", entityId: level.id, metadata: { count: unique.length } });
+    res.json({ ok: true, count: unique.length });
+  }),
+);
+
+/** Adds the class levels, learning areas and grade scales for a school type. Never removes anything. */
+setupRouter.post(
+  "/apply-school-type",
+  admin,
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const { schoolType } = z.object({ schoolType: z.enum(SCHOOL_TYPES as [SchoolType, ...SchoolType[]]) }).parse(req.body);
+    const school = await prisma.school.findUnique({ where: { id: schoolId } });
+    if (!school) return res.status(404).json({ error: "School not found" });
+    if (school.curriculum !== curriculumOf(schoolType)) {
+      return res.status(409).json({
+        error: "This school follows a different curriculum. Ask the platform administrator to set up a new school for that curriculum.",
+      });
+    }
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const r = await applySchoolType(tx, schoolId, schoolType);
+        await tx.school.update({ where: { id: schoolId }, data: { schoolType } });
+        return r;
+      },
+      { timeout: 30_000, maxWait: 10_000 },
+    );
+    await audit({ schoolId, userId: req.user!.id, action: "school.apply_type", entity: "School", entityId: schoolId, metadata: { schoolType, ...result } });
+    res.json({ schoolType, ...result });
+  }),
+);
+
+/** Names the class teacher of a stream (or clears it). */
+setupRouter.put(
+  "/streams/:id/class-teacher",
+  admin,
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const { teacherId } = z.object({ teacherId: z.string().min(1).nullable() }).parse(req.body);
+    const stream = await prisma.stream.findFirst({ where: { id: req.params.id, classLevel: { schoolId } } });
+    if (!stream) return res.status(404).json({ error: "Stream not found" });
+    if (teacherId) {
+      const t = await prisma.user.findFirst({ where: { id: teacherId, schoolId, active: true } });
+      if (!t) return res.status(400).json({ error: "Teacher not found" });
+    }
+    await prisma.stream.update({ where: { id: stream.id }, data: { classTeacherId: teacherId } });
+    await audit({ schoolId, userId: req.user!.id, action: "stream.class_teacher", entity: "Stream", entityId: stream.id });
+    res.json({ ok: true });
+  }),
+);
+
+const bulkAssignSchema = z.object({
+  teacherId: z.string().min(1),
+  subjectIds: z.array(z.string().min(1)).min(1).max(40),
+  streamIds: z.array(z.string().min(1)).min(1).max(40),
+  replaceExisting: z.boolean().optional(),
+});
+
+/**
+ * Gives one teacher several subjects in several classes at once. A primary class teacher usually
+ * takes every learning area in one class; a secondary teacher takes one subject across classes.
+ * Combinations the class does not offer are skipped and reported, not treated as an error.
+ */
+setupRouter.post(
+  "/assignments/bulk",
+  admin,
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const data = bulkAssignSchema.parse(req.body);
+    const subjectIds = [...new Set(data.subjectIds)];
+    const streamIds = [...new Set(data.streamIds)];
+    const [teacher, subjects, streams] = await Promise.all([
+      prisma.user.findFirst({ where: { id: data.teacherId, schoolId, active: true } }),
+      prisma.subject.findMany({ where: { schoolId, id: { in: subjectIds } } }),
+      prisma.stream.findMany({ where: { classLevel: { schoolId }, id: { in: streamIds } } }),
+    ]);
+    if (!teacher) return res.status(400).json({ error: "Teacher not found" });
+    if (subjects.length !== subjectIds.length || streams.length !== streamIds.length) {
+      return res.status(400).json({ error: "A subject or class was not found" });
+    }
+
+    const offeredByLevel = new Map<string, Set<string>>();
+    for (const levelId of new Set(streams.map((st) => st.classLevelId))) {
+      offeredByLevel.set(levelId, await offeredAt(levelId, subjectIds));
+    }
+    const existing = await prisma.teacherAssignment.findMany({
+      where: { teacherId: teacher.id, subjectId: { in: subjectIds }, streamId: { in: streamIds } },
+      select: { subjectId: true, streamId: true },
+    });
+    const have = new Set(existing.map((e) => `${e.subjectId}|${e.streamId}`));
+
+    const toCreate: { teacherId: string; subjectId: string; streamId: string }[] = [];
+    let skippedNotOffered = 0;
+    let skippedExisting = 0;
+    for (const st of streams) {
+      for (const sub of subjects) {
+        if (!offeredByLevel.get(st.classLevelId)!.has(sub.id)) skippedNotOffered++;
+        else if (have.has(`${sub.id}|${st.id}`)) skippedExisting++;
+        else toCreate.push({ teacherId: teacher.id, subjectId: sub.id, streamId: st.id });
+      }
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (data.replaceExisting) {
+        for (const c of toCreate) {
+          await tx.teacherAssignment.deleteMany({
+            where: { subjectId: c.subjectId, streamId: c.streamId, teacherId: { not: teacher.id } },
+          });
+        }
+      }
+      await tx.teacherAssignment.createMany({ data: toCreate, skipDuplicates: true });
+    });
+    await audit({
+      schoolId,
+      userId: req.user!.id,
+      action: "assignment.bulk",
+      entity: "User",
+      entityId: teacher.id,
+      metadata: { created: toCreate.length, skippedNotOffered, skippedExisting },
+    });
+    res.status(201).json({ created: toCreate.length, skippedNotOffered, skippedExisting });
+  }),
+);
+
+// ---- Year-end promotion ----------------------------------------------------------------------------
+
+const promotionSchema = z.object({
+  preview: z.boolean().default(true),
+  /** Learners who repeat: they stay in their current class. */
+  repeatStudentIds: z.array(z.string().min(1)).max(5000).default([]),
+});
+
+/**
+ * Moves every active learner up one class level, keeping their stream name (Grade 4 A becomes
+ * Grade 5 A, created if missing). Learners in the last class level graduate and become inactive,
+ * with their results kept. Levels are processed from the top down so nobody moves twice.
+ * With preview true nothing changes and the plan is returned.
+ */
+setupRouter.post(
+  "/promotion",
+  admin,
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const { preview, repeatStudentIds } = promotionSchema.parse(req.body);
+    const repeat = new Set(repeatStudentIds);
+
+    const levels = await prisma.classLevel.findMany({
+      where: { schoolId },
+      orderBy: { order: "desc" },
+      include: { streams: { orderBy: { name: "asc" } } },
+    });
+    if (levels.length === 0) return res.status(400).json({ error: "This school has no classes yet" });
+    const byOrder = [...levels].sort((a, b) => a.order - b.order);
+
+    interface PlanRow { from: string; to: string | null; learners: number; repeating: number; createsStream: boolean }
+    const plan: PlanRow[] = [];
+    const moves: { streamId: string; target: { levelId: string; name: string; id?: string } | null; ids: string[] }[] = [];
+
+    for (const level of levels) {
+      const next = nextLevel(level, byOrder);
+      for (const st of level.streams) {
+        const active = await prisma.student.findMany({ where: { streamId: st.id, active: true }, select: { id: true } });
+        const moving = active.filter((a) => !repeat.has(a.id)).map((a) => a.id);
+        const repeating = active.length - moving.length;
+        if (active.length === 0) continue;
+        const targetStream = next?.streams.find((x) => x.name === st.name);
+        plan.push({
+          from: `${level.name} ${st.name}`,
+          to: next ? `${next.name} ${st.name}` : null,
+          learners: moving.length,
+          repeating,
+          createsStream: !!next && !targetStream,
+        });
+        moves.push({
+          streamId: st.id,
+          target: next ? { levelId: next.id, name: st.name, id: targetStream?.id } : null,
+          ids: moving,
+        });
+      }
+    }
+
+    const totals = {
+      promoted: plan.filter((p) => p.to).reduce((n, p) => n + p.learners, 0),
+      graduating: plan.filter((p) => !p.to).reduce((n, p) => n + p.learners, 0),
+      repeating: plan.reduce((n, p) => n + p.repeating, 0),
+    };
+    if (preview) return res.json({ preview: true, plan, totals });
+
+    await prisma.$transaction(
+      async (tx) => {
+        for (const m of moves) {
+          if (m.ids.length === 0) continue;
+          if (!m.target) {
+            await tx.student.updateMany({ where: { id: { in: m.ids } }, data: { active: false, exitReason: "GRADUATED" } });
+            continue;
+          }
+          let targetId = m.target.id;
+          if (!targetId) {
+            const created = await tx.stream.create({ data: { classLevelId: m.target.levelId, name: m.target.name } });
+            targetId = created.id;
+          }
+          await tx.student.updateMany({ where: { id: { in: m.ids } }, data: { streamId: targetId } });
+        }
+      },
+      { timeout: 60_000, maxWait: 10_000 },
+    );
+    await audit({ schoolId, userId: req.user!.id, action: "students.promote", entity: "School", entityId: schoolId, metadata: totals });
+    res.json({ preview: false, plan, totals });
+  }),
+);
+
+// ---- School profile ------------------------------------------------------------------------------------
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === "" ? null : v));
+
+const profileSchema = z.object({
+  name: z.string().trim().min(3).max(120).optional(),
+  address: optionalText(160), // e.g. "P.O. Box 102-50107, Shinyalu"
+  motto: optionalText(160),
+  contactEmail: z
+    .string()
+    .trim()
+    .email()
+    .optional()
+    .or(z.literal(""))
+    .transform((v) => (v === undefined ? undefined : v === "" ? null : v)),
+  contactPhone: optionalText(40),
+  county: optionalText(60),
+  subCounty: optionalText(60),
+  category: z.enum(["NATIONAL", "EXTRA_COUNTY", "COUNTY", "SUB_COUNTY", "PRIVATE", "PUBLIC"]).nullable().optional(),
+  genderIntake: z.enum(["BOYS", "GIRLS", "MIXED"]).nullable().optional(),
+  residence: z.enum(["DAY", "BOARDING", "MIXED"]).nullable().optional(),
+  knecCode: optionalText(20),
+  nemisCode: optionalText(20),
+  principalName: optionalText(80),
+  passMark: z.number().min(1).max(100).optional(),
+  supportThreshold: z.number().min(1).max(100).optional(),
+});
+
+const PROFILE_SELECT = {
+  id: true,
+  name: true,
+  code: true,
+  curriculum: true,
+  schoolType: true,
+  address: true,
+  motto: true,
+  contactEmail: true,
+  contactPhone: true,
+  county: true,
+  subCounty: true,
+  category: true,
+  genderIntake: true,
+  residence: true,
+  knecCode: true,
+  nemisCode: true,
+  principalName: true,
+  passMark: true,
+  supportThreshold: true,
+} as const;
+
+setupRouter.get(
+  "/school",
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const school = await prisma.school.findUnique({ where: { id: schoolId }, select: PROFILE_SELECT });
+    if (!school) return res.status(404).json({ error: "School not found" });
+    res.json({ school });
+  }),
+);
+
+setupRouter.put(
+  "/school",
+  admin,
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const data = profileSchema.parse(req.body);
+    const school = await prisma.school.update({ where: { id: schoolId }, data, select: PROFILE_SELECT });
+    await audit({ schoolId, userId: req.user!.id, action: "school.profile", entity: "School", entityId: schoolId });
+    res.json({ school });
   }),
 );

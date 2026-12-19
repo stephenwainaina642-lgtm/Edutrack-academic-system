@@ -16,28 +16,38 @@ import {
 
 export interface ResultScope {
   streamId?: string;
+  /** Every stream of one class level, e.g. all of Grade 7. */
+  classLevelId?: string;
   /** Set for teachers: they only see learners in streams they teach. null = no restriction. */
   allowedStreamIds?: string[] | null;
 }
 
 /** Streams in which a teacher has at least one subject assignment. */
 export async function teacherStreamIds(userId: string): Promise<string[]> {
-  const rows = await prisma.teacherAssignment.findMany({
-    where: { teacherId: userId },
-    select: { streamId: true },
-    distinct: ["streamId"],
-  });
-  return rows.map((r) => r.streamId);
+  const [rows, classes] = await Promise.all([
+    prisma.teacherAssignment.findMany({
+      where: { teacherId: userId },
+      select: { streamId: true },
+      distinct: ["streamId"],
+    }),
+    // A class teacher sees the whole class even without teaching a subject in it.
+    prisma.stream.findMany({ where: { classTeacherId: userId }, select: { id: true } }),
+  ]);
+  return [...new Set([...rows.map((r) => r.streamId), ...classes.map((c) => c.id)])];
 }
 
 /** Prisma filter for students, applying the requested stream and any teacher restriction. */
-export function studentScope(scope: ResultScope): { streamId?: string | { in: string[] } } {
-  const { streamId, allowedStreamIds } = scope;
+export function studentScope(scope: ResultScope): {
+  streamId?: string | { in: string[] };
+  stream?: { classLevelId: string };
+} {
+  const { streamId, classLevelId, allowedStreamIds } = scope;
+  const level = classLevelId ? { stream: { classLevelId } } : {};
   if (allowedStreamIds) {
-    if (streamId) return { streamId: allowedStreamIds.includes(streamId) ? streamId : "__none__" };
-    return { streamId: { in: allowedStreamIds } };
+    if (streamId) return { ...level, streamId: allowedStreamIds.includes(streamId) ? streamId : "__none__" };
+    return { ...level, streamId: { in: allowedStreamIds } };
   }
-  return streamId ? { streamId } : {};
+  return streamId ? { ...level, streamId } : level;
 }
 
 export interface SubjectCell {
@@ -57,11 +67,14 @@ export interface StudentResult {
   studentId: string;
   admissionNumber: string;
   name: string;
+  gender: string | null;
   stream: string;
   subjects: SubjectCell[];
   meanPercent: number | null;
   meanGrade: string | null;
   meanDescriptor: string | null;
+  /** Points of the overall level (8 for EE1 on the eight-level scale). */
+  meanPoints: number | null;
   totalPoints: number;
   rank: number | null;
 }
@@ -128,11 +141,13 @@ export async function computeExamResults(schoolId: string, examId: string, scope
       studentId: st.id,
       admissionNumber: st.admissionNumber,
       name: `${st.firstName} ${st.lastName}`,
+      gender: st.gender,
       stream: `${st.stream.classLevel.name} ${st.stream.name}`,
       subjects: cells,
       meanPercent: mean,
       meanGrade: meanBoundary?.grade ?? null,
       meanDescriptor: meanBoundary?.descriptor ?? null,
+      meanPoints: meanBoundary?.points ?? null,
       totalPoints: cells.reduce((a, c) => a + (c.points ?? 0), 0),
       rank: null,
     };
@@ -165,6 +180,15 @@ export async function computeExamResults(schoolId: string, examId: string, scope
       curriculum: scale.curriculum,
       rankingPolicy: scale.rankingPolicy,
       scaleName: scale.name,
+      scale: [...boundaries]
+        .sort((a, b) => b.minPercent - a.minPercent)
+        .map((b, i, all) => ({
+          grade: b.grade,
+          minPercent: b.minPercent,
+          maxPercent: i === 0 ? 100 : all[i - 1].minPercent - 1,
+          points: b.points ?? null,
+          descriptor: b.descriptor ?? null,
+        })),
     },
     subjects: exam.subjects.map((es) => ({
       examSubjectId: es.id,

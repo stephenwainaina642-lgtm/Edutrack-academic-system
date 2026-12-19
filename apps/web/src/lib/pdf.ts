@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { downloadBlob, safeFilename } from "./download";
+import { pdfBlob } from "./pdfSafe";
 import type { ReportCardsResponse, StudentRecord, StudentResult, SubjectCell, TermReportResponse, TermStudentResult } from "./types";
 
 const GREEN: [number, number, number] = [20, 48, 92];
@@ -135,7 +136,7 @@ export function downloadReportCards(data: ReportCardsResponse, students: Student
     drawCard(doc, data, s);
   });
   const base = students.length === 1 ? `${students[0].name} ${data.exam.name}` : `${label} report cards ${data.exam.name}`;
-  downloadBlob(`${safeFilename(base)}.pdf`, doc.output("blob"));
+  downloadBlob(`${safeFilename(base)}.pdf`, pdfBlob(doc, "Report"));
 }
 
 /** Class list with every learner's results, followed by subject analysis. */
@@ -222,7 +223,7 @@ export function downloadExamSummary(data: ReportCardsResponse, label: string) {
   doc.setTextColor(...GREY);
   doc.text("Pass rate counts learners at or above 50%. ABS = absent, EX = exempt, - = not entered.", 14, lastY(doc) + 7);
 
-  downloadBlob(`${safeFilename(`${label} summary ${data.exam.name}`)}.pdf`, doc.output("blob"));
+  downloadBlob(`${safeFilename(`${label} summary ${data.exam.name}`)}.pdf`, pdfBlob(doc, "Report"));
 }
 
 /** Every published exam for one learner, with a simple chart of the mean score over time. */
@@ -258,7 +259,7 @@ export function downloadStudentRecord(rec: StudentRecord) {
   if (rec.exams.length === 0) {
     doc.setTextColor(...GREY);
     doc.text("No published results yet.", margin, 48);
-    downloadBlob(`${safeFilename(`${rec.student.name} academic record`)}.pdf`, doc.output("blob"));
+    downloadBlob(`${safeFilename(`${rec.student.name} academic record`)}.pdf`, pdfBlob(doc, "Report"));
     return;
   }
 
@@ -341,7 +342,7 @@ export function downloadStudentRecord(rec: StudentRecord) {
     pageH - 8,
     { align: "center" },
   );
-  downloadBlob(`${safeFilename(`${rec.student.name} academic record`)}.pdf`, doc.output("blob"));
+  downloadBlob(`${safeFilename(`${rec.student.name} academic record`)}.pdf`, pdfBlob(doc, "Report"));
 }
 
 
@@ -459,5 +460,5 @@ export function downloadTermCards(data: TermReportResponse, students: TermStuden
     drawTermCard(doc, data, s);
   });
   const base = students.length === 1 ? `${students[0].name} ${data.term.name} ${data.term.year}` : `${label} term report ${data.term.name} ${data.term.year}`;
-  downloadBlob(`${safeFilename(base)}.pdf`, doc.output("blob"));
+  downloadBlob(`${safeFilename(base)}.pdf`, pdfBlob(doc, "Report"));
 }

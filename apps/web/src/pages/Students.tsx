@@ -16,8 +16,12 @@ interface ImportRow {
   gender: string;
   className: string;
   streamName: string;
+  guardianName: string;
   guardianPhone: string;
   guardianEmail: string;
+  upi: string;
+  dateOfBirth: string;
+  residence: string;
 }
 
 /** Reads a learner list from a table whose first row is a header. */
@@ -34,6 +38,10 @@ function parseStudents(table: unknown[][]): { rows: ImportRow[]; error?: string 
     stream: col("stream"),
     phone: col("guardianphone", "phone", "parentphone"),
     email: col("guardianemail", "email", "parentemail"),
+    guardian: col("guardianname", "parentname", "guardian", "parent"),
+    upi: col("upi", "uniquepersonalidentifier", "nemisupi"),
+    dob: col("dateofbirth", "dob", "birthdate"),
+    residence: col("residence", "dayboarding", "boarding"),
   };
   const missing = (
     [["admission", idx.adm], ["firstName", idx.first], ["lastName", idx.last], ["class", idx.cls], ["stream", idx.stream]] as const
@@ -52,6 +60,10 @@ function parseStudents(table: unknown[][]): { rows: ImportRow[]; error?: string 
       streamName: get(r, idx.stream),
       guardianPhone: get(r, idx.phone),
       guardianEmail: get(r, idx.email),
+      guardianName: get(r, idx.guardian),
+      upi: get(r, idx.upi),
+      dateOfBirth: get(r, idx.dob),
+      residence: get(r, idx.residence),
     })),
   };
 }
@@ -69,7 +81,7 @@ export function Students() {
     [setup.data],
   );
 
-  const [form, setForm] = useState({ admissionNumber: "", firstName: "", lastName: "", gender: "", streamId: "", guardianPhone: "", guardianEmail: "" });
+  const [form, setForm] = useState({ admissionNumber: "", firstName: "", lastName: "", gender: "", streamId: "", guardianName: "", guardianPhone: "", guardianEmail: "", upi: "", dateOfBirth: "", residence: "" });
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [importMsg, setImportMsg] = useState<{ created: number; skipped: { row: number; admissionNumber: string; reason: string }[] } | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -88,9 +100,13 @@ export function Students() {
           ...(form.gender ? { gender: form.gender } : {}),
           ...(form.guardianPhone ? { guardianPhone: form.guardianPhone.trim() } : {}),
           ...(form.guardianEmail ? { guardianEmail: form.guardianEmail.trim() } : {}),
+          ...(form.guardianName ? { guardianName: form.guardianName.trim() } : {}),
+          ...(form.upi ? { upi: form.upi.trim() } : {}),
+          ...(form.dateOfBirth ? { dateOfBirth: form.dateOfBirth } : {}),
+          ...(form.residence ? { residence: form.residence } : {}),
         }),
       });
-      setForm({ ...form, admissionNumber: "", firstName: "", lastName: "", guardianPhone: "", guardianEmail: "" });
+      setForm({ ...form, admissionNumber: "", firstName: "", lastName: "", guardianName: "", guardianPhone: "", guardianEmail: "", upi: "", dateOfBirth: "" });
       setMsg({ kind: "ok", text: "Student added." });
       void list.reload();
     } catch (err) {
@@ -190,6 +206,22 @@ export function Students() {
               ))}
             </select>
           </Field>
+          <Field label="Guardian name">
+            <input value={form.guardianName} maxLength={120} onChange={(e) => setForm({ ...form, guardianName: e.target.value })} />
+          </Field>
+          <Field label="UPI (NEMIS number)">
+            <input value={form.upi} maxLength={40} onChange={(e) => setForm({ ...form, upi: e.target.value })} />
+          </Field>
+          <Field label="Date of birth">
+            <input type="date" value={form.dateOfBirth} onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })} />
+          </Field>
+          <Field label="Day or boarding">
+            <select value={form.residence} onChange={(e) => setForm({ ...form, residence: e.target.value })}>
+              <option value="">Not set</option>
+              <option value="DAY">Day</option>
+              <option value="BOARDING">Boarding</option>
+            </select>
+          </Field>
           <Field label="Guardian phone">
             <input value={form.guardianPhone} onChange={(e) => setForm({ ...form, guardianPhone: e.target.value })} />
           </Field>
@@ -206,7 +238,8 @@ export function Students() {
       <details className="panel">
         <summary>Import from Excel / CSV</summary>
         <p className="muted small">
-          First row must be headers: <code>admission, firstName, lastName, gender, class, stream, guardianPhone, guardianEmail</code>. The class and stream
+          First row must be headers: <code>admission, firstName, lastName, gender, class, stream, guardianName, guardianPhone, guardianEmail, upi, dateOfBirth, residence</code>. The last
+          four are optional; dates are written YYYY-MM-DD and residence is DAY or BOARDING. The class and stream
           names must already exist, for example class "Form 1" and stream "East".
         </p>
         <div className="row">
@@ -217,7 +250,7 @@ export function Students() {
           <button
             className="ghost"
             onClick={() =>
-              downloadCsv("students-template.csv", toCsv([["admission", "firstName", "lastName", "gender", "class", "stream", "guardianPhone", "guardianEmail"], ["1001", "Amina", "Hassan", "F", "Form 1", "East", "0700000000", "parent@example.com"]]))
+              downloadCsv("students-template.csv", toCsv([["admission", "firstName", "lastName", "gender", "class", "stream", "guardianName", "guardianPhone", "guardianEmail", "upi", "dateOfBirth", "residence"], ["1001", "Amina", "Hassan", "F", "Grade 4", "East", "Fatuma Hassan", "0700000000", "parent@example.com", "ABC123XYZ", "2016-05-14", "DAY"]]))
             }
           >
             Download template
@@ -272,6 +305,7 @@ export function Students() {
                 <th>Name</th>
                 <th>Class</th>
                 <th>Gender</th>
+                <th>UPI</th>
                 <th>Guardian phone</th>
                 <th>Guardian email</th>
                 <th />
@@ -288,6 +322,7 @@ export function Students() {
                     {s.stream.classLevel.name} {s.stream.name}
                   </td>
                   <td>{s.gender ?? "–"}</td>
+                  <td>{s.upi ?? "–"}</td>
                   <td>{s.guardianPhone ?? "–"}</td>
                   <td>{s.guardianEmail ?? "–"}</td>
                   <td>

@@ -4,10 +4,13 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
 import { asyncHandler } from "../middleware/error.js";
-import { schoolOf } from "../middleware/auth.js";
+import { requireRole, schoolOf } from "../middleware/auth.js";
+import { MARK_ENTRY } from "../services/permissions.js";
 import {
   combineComponents,
+  levelScore,
   parseComponentDefs,
+  representativePercent,
   validateMark,
   type ComponentEntry,
   type MarkStatus,
@@ -16,6 +19,8 @@ import { enrolKey, enrolledSet } from "../services/enrolment.js";
 import { studentScope } from "../services/results.js";
 
 export const marksRouter = Router();
+// Everyone who may touch marks. Teachers are further limited to their own classes and subjects below.
+marksRouter.use(requireRole(...MARK_ENTRY));
 
 const WRITE_STATES = ["OPEN", "MARKING"];
 
@@ -41,7 +46,10 @@ marksRouter.get(
     if (!schoolId) return;
     const es = await prisma.examSubject.findFirst({
       where: { id: req.params.examSubjectId, exam: { schoolId } },
-      include: { subject: true, exam: true },
+      include: {
+        subject: true,
+        exam: { include: { gradeScale: { include: { boundaries: { orderBy: { minPercent: "desc" } } } } } },
+      },
     });
     if (!es) return res.status(404).json({ error: "Exam subject not found" });
 
@@ -78,6 +86,14 @@ marksRouter.get(
         examStatus: es.exam.status,
         elective: !es.subject.compulsory,
         components: parseComponentDefs(es.components),
+        // Early years scales let teachers pick a level (EE, ME, AE, BE) instead of typing a mark.
+        entryMode: es.exam.gradeScale.entryMode,
+        levels: es.exam.gradeScale.boundaries.map((b) => ({
+          grade: b.grade,
+          minPercent: b.minPercent,
+          descriptor: b.descriptor,
+          representativePercent: representativePercent(es.exam.gradeScale.boundaries, b.grade),
+        })),
       },
       sheet: students.map((s) => ({
         studentId: s.id,
@@ -97,6 +113,8 @@ const entrySchema = z.object({
   studentId: z.string().min(1),
   score: z.number().nullable().optional(),
   status: statusEnum,
+  // A level on the exam's grade scale (EE, ME, ...). Stored as the middle of that level's band.
+  level: z.string().trim().min(1).optional(),
   components: z
     .array(z.object({ name: z.string().min(1), score: z.number().nullable().optional(), status: statusEnum }))
     .optional(),
@@ -125,7 +143,7 @@ marksRouter.put(
 
     const es = await prisma.examSubject.findFirst({
       where: { id: req.params.examSubjectId, exam: { schoolId } },
-      include: { exam: true, subject: true },
+      include: { exam: { include: { gradeScale: { include: { boundaries: true } } } }, subject: true },
     });
     if (!es) return res.status(404).json({ error: "Exam subject not found" });
     if (!WRITE_STATES.includes(es.exam.status)) {
@@ -174,6 +192,20 @@ marksRouter.put(
       }
       if (takers && !takers.has(e.studentId)) {
         rejected.push({ studentId: e.studentId, error: "This learner does not take this subject" });
+        continue;
+      }
+
+      if (e.level !== undefined && e.status === "PRESENT") {
+        if (defs.length > 0) {
+          rejected.push({ studentId: e.studentId, error: "Levels cannot be used for subjects with papers or CATs" });
+          continue;
+        }
+        const score = levelScore(es.exam.gradeScale.boundaries, e.level, es.maxMarks);
+        if (score === null) {
+          rejected.push({ studentId: e.studentId, error: `"${e.level}" is not a level on ${es.exam.gradeScale.name}` });
+          continue;
+        }
+        accepted.push({ studentId: e.studentId, status: "PRESENT", score, components: null });
         continue;
       }
 

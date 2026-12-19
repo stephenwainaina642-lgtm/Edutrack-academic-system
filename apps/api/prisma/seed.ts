@@ -6,6 +6,10 @@ import { CBE_DEFAULT_BOUNDARIES, KCSE_DEFAULT_BOUNDARIES } from "../src/services
 const prisma = new PrismaClient();
 
 async function main() {
+  // The demo accounts share a public password, so this must never run against a live system.
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_SEED !== "yes") {
+    throw new Error("Refusing to seed demo accounts in production.");
+  }
   const password = await bcrypt.hash("ChangeMe123!", 10);
 
   const school = await prisma.school.upsert({

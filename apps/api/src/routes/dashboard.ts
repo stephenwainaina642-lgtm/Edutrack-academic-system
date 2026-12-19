@@ -2,6 +2,7 @@ import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf } from "../middleware/auth.js";
+import { LEADERSHIP } from "../services/permissions.js";
 
 export const dashboardRouter = Router();
 
@@ -31,7 +32,7 @@ dashboardRouter.get(
 /** A getting-started list for new schools. Each step is done when the data for it exists. */
 dashboardRouter.get(
   "/checklist",
-  requireRole("SCHOOL_ADMIN", "PRINCIPAL"),
+  requireRole(...LEADERSHIP),
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;

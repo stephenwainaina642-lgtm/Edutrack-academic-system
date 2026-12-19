@@ -333,3 +333,41 @@ export function weightedAverage(items: WeightedValue[]): number | null {
   }
   return weights === 0 ? null : total / weights;
 }
+
+// ---- Level entry (pre-primary and lower primary) ----------------------------------------------
+
+/** KNEC eight-level scale used for Grade 6 and junior school reporting. */
+export const CBE_8_LEVEL_BOUNDARIES: Boundary[] = [
+  { grade: "EE1", minPercent: 90, points: 8, descriptor: "Exceptional" },
+  { grade: "EE2", minPercent: 75, points: 7, descriptor: "Very Good" },
+  { grade: "ME1", minPercent: 58, points: 6, descriptor: "Good" },
+  { grade: "ME2", minPercent: 41, points: 5, descriptor: "Fair" },
+  { grade: "AE1", minPercent: 31, points: 4, descriptor: "Needs Improvement" },
+  { grade: "AE2", minPercent: 21, points: 3, descriptor: "Below Average" },
+  { grade: "BE1", minPercent: 11, points: 2, descriptor: "Well Below Average" },
+  { grade: "BE2", minPercent: 0, points: 1, descriptor: "Minimal" },
+];
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * The percentage used to store a level someone picked (EE, ME, ...) instead of a mark: the
+ * middle of that level's band. The grading engine then works on percentages as usual, and the
+ * stored value always grades back to the level that was chosen.
+ */
+export function representativePercent(boundaries: Boundary[], grade: string): number | null {
+  const sorted = [...boundaries].sort((a, b) => b.minPercent - a.minPercent);
+  const i = sorted.findIndex((b) => b.grade === grade);
+  if (i === -1) return null;
+  const min = sorted[i].minPercent;
+  const above = i === 0 ? 101 : sorted[i - 1].minPercent;
+  const upper = above - Math.min(1, (above - min) / 2);
+  return round2(min + (upper - min) / 2);
+}
+
+/** Score out of `maxMarks` that represents the chosen level, or null for an unknown level. */
+export function levelScore(boundaries: Boundary[], grade: string, maxMarks: number): number | null {
+  const pct = representativePercent(boundaries, grade);
+  if (pct === null) return null;
+  return round2((pct * maxMarks) / 100);
+}

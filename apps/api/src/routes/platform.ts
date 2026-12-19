@@ -6,7 +6,13 @@ import { audit } from "../lib/audit.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole } from "../middleware/auth.js";
 import { provisionSchool } from "../services/onboarding.js";
-import { SCHOOL_CODE_PATTERN, generateTempPassword, makeSchoolCode } from "../services/schoolDefaults.js";
+import {
+  SCHOOL_CODE_PATTERN,
+  SCHOOL_TYPES,
+  generateTempPassword,
+  makeSchoolCode,
+  type SchoolType,
+} from "../services/schoolDefaults.js";
 
 /** Platform administration for the people who run EduTrack. Only SUPER_ADMIN gets past this. */
 export const platformRouter = Router();
@@ -48,6 +54,7 @@ platformRouter.get(
         code: s.code,
         county: s.county,
         curriculum: s.curriculum,
+        schoolType: s.schoolType,
         status: s.status,
         suspendedReason: s.suspendedReason,
         contactEmail: s.contactEmail,
@@ -66,7 +73,9 @@ const createSchema = z.object({
   name: z.string().trim().min(3, "Enter the school's full name"),
   code: z.string().trim().toUpperCase().regex(SCHOOL_CODE_PATTERN, "Use 3 to 12 letters, numbers or dashes").optional().or(z.literal("")),
   county: z.string().trim().optional(),
-  curriculum: z.enum(["KCSE_844", "CBC_CBE"]),
+  schoolType: z.enum(SCHOOL_TYPES as [SchoolType, ...SchoolType[]]).optional(),
+  // Older clients send only a curriculum: 8-4-4 means secondary, CBC means junior school.
+  curriculum: z.enum(["KCSE_844", "CBC_CBE"]).optional(),
   contactEmail: z.string().trim().email().optional().or(z.literal("")),
   contactPhone: z.string().trim().optional(),
   year: z.number().int().min(2020).max(2100).optional(),
@@ -82,6 +91,7 @@ platformRouter.post(
   "/schools",
   asyncHandler(async (req, res) => {
     const data = createSchema.parse(req.body);
+    const schoolType: SchoolType = data.schoolType ?? (data.curriculum === "CBC_CBE" ? "JUNIOR" : "SECONDARY_844");
     if (await prisma.user.findUnique({ where: { email: data.admin.email } })) {
       return res.status(409).json({ error: "A user with that email already exists" });
     }
@@ -108,7 +118,7 @@ platformRouter.post(
             name: data.name,
             code,
             county: data.county,
-            curriculum: data.curriculum,
+            schoolType,
             contactEmail: data.contactEmail,
             contactPhone: data.contactPhone,
             year: data.year ?? new Date().getFullYear(),
@@ -118,7 +128,7 @@ platformRouter.post(
       );
       await audit({ schoolId: school.id, userId: req.user!.id, action: "school.create", entity: "School", entityId: school.id, metadata: { code } });
       res.status(201).json({
-        school: { id: school.id, name: school.name, code: school.code, curriculum: school.curriculum },
+        school: { id: school.id, name: school.name, code: school.code, curriculum: school.curriculum, schoolType: school.schoolType },
         admin,
         temporaryPassword,
       });
