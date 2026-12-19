@@ -88,7 +88,7 @@ SUPERADMIN_EMAIL=you@example.com SUPERADMIN_PASSWORD='a long password' npm run c
 
 The demo seed also creates `superadmin@edutrack.local` with a well-known password. Use it for development only.
 
-**2. Sign in and open Platform.** Choose **Onboard a school**: school name, school type (Primary, Junior School, Basic Education PP1 to Grade 9, or Secondary 8-4-4), county, contact details and the first administrator. EduTrack creates the school with the classes, learning areas and departments for that school type (for example PP1 to Grade 6 for a primary school), the right grade scales and this year's three terms, then shows a temporary password once. Send it to the school privately.
+**2. Sign in and open Platform.** Choose **Onboard a school**: school name, school type (Primary, Junior School, Basic Education PP1 to Grade 9, or Secondary 8-4-4), county, contact details and the first administrator. EduTrack creates the school with the classes, learning areas and departments for that school type (for example PP1 to Grade 6 for a primary school), the right grade scales and this year's three terms, then gives you a one-time **setup link** for the administrator (or, if you prefer, a temporary password). The administrator opens the link and chooses their own password, so no password is ever passed around.
 
 **3. The school administrator** signs in, chooses their own password, and follows the **Get your school started** checklist on the overview: add streams, staff, assignments, learners, then the first exam. Staff accounts they create also get temporary passwords.
 
@@ -111,6 +111,17 @@ Choose the school type when onboarding. Existing schools can open **School profi
 - **Learner details.** Admission number, UPI (NEMIS), date of birth, guardian name and day or boarding, in the add form and the CSV/Excel import.
 - **Pass mark and support threshold** are set per school under School profile (default 50 and 40).
 - **Year-end promotion.** Preview first, tick learners who repeat, then confirm. Learners keep their stream, and the last class graduates and becomes inactive with results kept.
+
+## Inviting staff
+
+School administrators and principals open **Staff and invitations**, enter a person's name, email and role, and copy the link (or send it by WhatsApp or email from the same screen). The person opens it, chooses a password and lands in the system seeing only what their role allows.
+
+- A link works once and expires after 7 days. Only a hash of its secret is stored.
+- Issuing a new link for the same email cancels the old one. Lost or expired links are replaced with **New link**.
+- A deputy cannot invite a principal or administrator.
+- The platform administrator can send a setup link to a school's administrator from **Manage** on the Platform page.
+- Your hosting must serve `index.html` for unknown paths so `/accept-invite` opens the app.
+- Teachers are given their classes and learning areas afterwards under **Classes and teachers**.
 
 ## Roles
 

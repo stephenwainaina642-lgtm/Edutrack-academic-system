@@ -39,6 +39,7 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
     label: "School",
     items: [
       { to: "/reports", label: "Teacher reports", icon: "file" },
+      { to: "/staff", label: "Staff and invitations", icon: "users", roles: LEADERSHIP },
       { to: "/classes", label: "Classes and teachers", icon: "school", roles: LEADERSHIP },
       { to: "/promotion", label: "Year-end promotion", icon: "up", roles: LEADERSHIP },
       { to: "/school-profile", label: "School profile", icon: "shield", roles: LEADERSHIP },

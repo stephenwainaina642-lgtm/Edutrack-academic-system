@@ -16,3 +16,15 @@ export const RECORD_KEEPERS: Role[] = [...LEADERSHIP, "DIRECTOR_OF_STUDIES", "HO
 export function allowed(role: Role | undefined, group: Role[]): boolean {
   return !!role && (role === "SUPER_ADMIN" || group.includes(role));
 }
+
+/** What each role can see, in plain words, shown when inviting someone so the choice is clear. */
+export const ROLE_ACCESS: Record<string, string> = {
+  SCHOOL_ADMIN: "Everything in the school: setup, staff, classes, learners, exams, results and promotion.",
+  PRINCIPAL: "Everything in the school, and the headteacher's remark on report forms.",
+  DEPUTY_PRINCIPAL: "Runs the school day to day. Cannot create administrator or principal accounts.",
+  DIRECTOR_OF_STUDIES: "Examinations, marks, results, analysis, and reviewing teachers' reports.",
+  EXAM_OFFICER: "Creates and publishes examinations, enters marks and manages learners.",
+  REGISTRAR: "Learner records and imports only.",
+  HOD: "Sees marks, results and analysis, and writes reports to the principal.",
+  TEACHER: "Marks and results for the classes and learning areas assigned to them, and the classes they teach as class teacher.",
+};

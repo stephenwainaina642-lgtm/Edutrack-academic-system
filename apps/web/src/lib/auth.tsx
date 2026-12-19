@@ -46,6 +46,8 @@ interface AuthState {
   refresh: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
+  /** Signs in with a token the server just issued, such as after accepting an invitation. */
+  startSession: (token: string, user: User) => void;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -93,13 +95,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(r.user);
   }, []);
 
+  const startSession = useCallback((token: string, next: User) => {
+    setToken(token);
+    setNotice(null);
+    setUser(next);
+  }, []);
+
   const logout = useCallback(() => {
     setToken(null);
     setUser(null);
     setNotice(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, loading, notice, refresh, login, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, notice, refresh, login, logout, startSession }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthState {

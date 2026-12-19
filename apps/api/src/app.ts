@@ -8,6 +8,7 @@ import { setupRouter } from "./routes/setup.js";
 import { errorHandler } from "./middleware/error.js";
 import { authRouter } from "./routes/auth.js";
 import { dashboardRouter } from "./routes/dashboard.js";
+import { inviteAdminRouter, publicInviteRouter } from "./routes/invites.js";
 import { examsRouter } from "./routes/exams.js";
 import { formsRouter } from "./routes/forms.js";
 import { platformRouter } from "./routes/platform.js";
@@ -24,6 +25,7 @@ export function createApp() {
 
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
   app.use("/api/auth", authRouter);
+  app.use("/api/invite", publicInviteRouter);
 
   app.use("/api", authenticate);
   app.use("/api/dashboard", dashboardRouter);
@@ -33,6 +35,7 @@ export function createApp() {
   app.use("/api/marks", marksRouter);
   app.use("/api/reports", reportsRouter);
   app.use("/api/setup", setupRouter);
+  app.use("/api/invites", inviteAdminRouter);
   app.use("/api/analytics", analyticsRouter);
   app.use("/api/messages", messagesRouter);
   app.use("/api/platform", platformRouter);

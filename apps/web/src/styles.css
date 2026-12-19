@@ -299,3 +299,16 @@ td input[type="number"] { width: 78px; }
 .chips label { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; font-size: 13.5px; }
 .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; margin: 2px 4px 2px 0; border-radius: 999px; background: var(--brand-soft); border: 1px solid var(--brand-line); font-size: 12px; }
 .pill button { padding: 0 2px; border: 0; background: none; color: var(--brand-dark); min-height: 0; line-height: 1; }
+.linkbox { width: 100%; margin: 8px 0; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; }
+a.button { display: inline-flex; align-items: center; padding: 8px 14px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 14px; border: 1px solid var(--brand-line); color: var(--brand-dark); background: #fff; }
+a.button:hover { background: var(--brand-soft); }
+.danger-text { color: #b42318; }
+.filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+.filters input[type="search"] { min-width: 240px; flex: 1; }
+.chip-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
+.chip { padding: 3px 11px; border-radius: 999px; background: var(--brand-soft); border: 1px solid var(--brand-line); font-size: 12.5px; color: var(--brand-dark); }
+.page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.page-head h2 { margin: 0; }
+.radio-card { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--brand-line); border-radius: 10px; cursor: pointer; font-weight: 400; }
+.radio-card input { margin-top: 3px; width: auto; }
+.radio-card.on { border-color: var(--brand); background: var(--brand-soft); }

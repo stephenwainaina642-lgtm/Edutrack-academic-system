@@ -6,6 +6,7 @@ import { audit } from "../lib/audit.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole } from "../middleware/auth.js";
 import { provisionSchool } from "../services/onboarding.js";
+import { issueInvite } from "./invites.js";
 import {
   SCHOOL_CODE_PATTERN,
   SCHOOL_TYPES,
@@ -25,14 +26,27 @@ function isUniqueViolation(e: unknown): boolean {
 platformRouter.get(
   "/stats",
   asyncHandler(async (_req, res) => {
-    const [active, suspended, students, staff, publishedExams] = await Promise.all([
+    const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const [active, suspended, students, staff, publishedExams, byType, newSchools, pendingInvites] = await Promise.all([
       prisma.school.count({ where: { status: "ACTIVE" } }),
       prisma.school.count({ where: { status: "SUSPENDED" } }),
       prisma.student.count({ where: { active: true } }),
       prisma.user.count({ where: { schoolId: { not: null }, active: true } }),
       prisma.exam.count({ where: { status: { in: ["PUBLISHED", "CLOSED"] } } }),
+      prisma.school.groupBy({ by: ["schoolType"], _count: { _all: true } }),
+      prisma.school.count({ where: { createdAt: { gte: monthAgo } } }),
+      prisma.staffInvite.count({ where: { usedAt: null, revokedAt: null, expiresAt: { gt: new Date() } } }),
     ]);
-    res.json({ activeSchools: active, suspendedSchools: suspended, students, staff, publishedExams });
+    res.json({
+      activeSchools: active,
+      suspendedSchools: suspended,
+      students,
+      staff,
+      publishedExams,
+      newSchools,
+      pendingInvites,
+      byType: Object.fromEntries(byType.map((b) => [b.schoolType, b._count._all])),
+    });
   }),
 );
 
@@ -79,6 +93,8 @@ const createSchema = z.object({
   contactEmail: z.string().trim().email().optional().or(z.literal("")),
   contactPhone: z.string().trim().optional(),
   year: z.number().int().min(2020).max(2100).optional(),
+  /** LINK (default): the administrator opens a one-time link and chooses their own password. */
+  adminAccess: z.enum(["LINK", "PASSWORD"]).default("LINK"),
   admin: z.object({
     firstName: z.string().trim().min(1),
     lastName: z.string().trim().min(1),
@@ -109,8 +125,9 @@ platformRouter.post(
       if (!code) return res.status(500).json({ error: "Could not generate a unique school code. Enter one yourself." });
     }
 
-    const temporaryPassword = generateTempPassword();
-    const passwordHash = await bcrypt.hash(temporaryPassword, 10);
+    const useLink = data.adminAccess === "LINK";
+    const temporaryPassword = useLink ? null : generateTempPassword();
+    const passwordHash = temporaryPassword ? await bcrypt.hash(temporaryPassword, 10) : null;
     try {
       const { school, admin } = await prisma.$transaction(
         (tx) =>
@@ -122,20 +139,35 @@ platformRouter.post(
             contactEmail: data.contactEmail,
             contactPhone: data.contactPhone,
             year: data.year ?? new Date().getFullYear(),
-            admin: { ...data.admin, passwordHash },
+            ...(passwordHash ? { admin: { ...data.admin, passwordHash } } : {}),
           }),
         { timeout: 30_000, maxWait: 10_000 },
       );
-      await audit({ schoolId: school.id, userId: req.user!.id, action: "school.create", entity: "School", entityId: school.id, metadata: { code } });
-      res.status(201).json({
-        school: { id: school.id, name: school.name, code: school.code, curriculum: school.curriculum, schoolType: school.schoolType },
-        admin,
-        temporaryPassword,
-      });
+      await audit({ schoolId: school.id, userId: req.user!.id, action: "school.create", entity: "School", entityId: school.id, metadata: { code, adminAccess: data.adminAccess } });
+      const summary = { id: school.id, name: school.name, code: school.code, curriculum: school.curriculum, schoolType: school.schoolType };
+      if (!useLink) return res.status(201).json({ school: summary, admin, temporaryPassword });
+      const issued = await issueInvite({ schoolId: school.id, createdById: req.user!.id, actorRole: req.user!.role, data: { ...data.admin, role: "SCHOOL_ADMIN" } });
+      if (!issued.ok) return res.status(201).json({ school: summary, inviteError: issued.message });
+      res.status(201).json({ school: summary, invite: issued.invite, inviteToken: issued.token });
     } catch (e) {
       if (isUniqueViolation(e)) return res.status(409).json({ error: "That school code or admin email is already in use" });
       throw e;
     }
+  }),
+);
+
+/** A fresh setup link for a school whose administrator never joined or lost their link. */
+platformRouter.post(
+  "/schools/:id/admin-invite",
+  asyncHandler(async (req, res) => {
+    const data = z
+      .object({ firstName: z.string().trim().min(1), lastName: z.string().trim().min(1), email: z.string().trim().email().toLowerCase() })
+      .parse(req.body);
+    const school = await prisma.school.findUnique({ where: { id: req.params.id }, select: { id: true } });
+    if (!school) return res.status(404).json({ error: "School not found" });
+    const r = await issueInvite({ schoolId: school.id, createdById: req.user!.id, actorRole: req.user!.role, data: { ...data, role: "SCHOOL_ADMIN" } });
+    if (!r.ok) return res.status(r.code).json({ error: r.message });
+    res.status(201).json({ invite: r.invite, token: r.token });
   }),
 );
 

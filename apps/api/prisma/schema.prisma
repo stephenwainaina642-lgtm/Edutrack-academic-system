@@ -164,6 +164,7 @@ model School {
   notifications   Notification[]
   messages        MessageLog[]
   learnerRecords  LearnerTermRecord[]
+  invites         StaffInvite[]
 }
 
 model User {
@@ -529,4 +530,25 @@ model MessageLog {
 
   @@index([schoolId, examId])
   @@index([studentId])
+}
+
+
+// A one-time link a school administrator gives to a new member of staff. Only a hash of the link's
+// secret is stored, so a database leak cannot be used to sign up as somebody.
+model StaffInvite {
+  id          String    @id @default(cuid())
+  schoolId    String
+  school      School    @relation(fields: [schoolId], references: [id])
+  email       String
+  firstName   String
+  lastName    String
+  role        Role
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  revokedAt   DateTime?
+  createdById String
+  createdAt   DateTime  @default(now())
+
+  @@index([schoolId, email])
 }

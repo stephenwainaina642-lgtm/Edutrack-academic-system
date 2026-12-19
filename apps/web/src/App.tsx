@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { useAuth } from "./lib/auth";
 import { Account } from "./pages/Account";
+import { AcceptInvite } from "./pages/AcceptInvite";
 import { ClassAnalysis } from "./pages/ClassAnalysis";
 import { ClassRecords } from "./pages/ClassRecords";
 import { Classes } from "./pages/Classes";
@@ -17,18 +18,27 @@ import { SchoolProfile } from "./pages/SchoolProfile";
 import { Reports } from "./pages/Reports";
 import { Results } from "./pages/Results";
 import { Setup } from "./pages/Setup";
+import { Staff } from "./pages/Staff";
 import { Students } from "./pages/Students";
 import { TermReports } from "./pages/TermReports";
 
 export function App() {
   const { user, loading } = useAuth();
   if (loading) return <p className="center muted">Loading...</p>;
-  if (!user) return <Login />;
+  if (!user) {
+    return (
+      <Routes>
+        <Route path="accept-invite" element={<AcceptInvite />} />
+        <Route path="*" element={<Login />} />
+      </Routes>
+    );
+  }
   if (user.mustChangePassword) return <Account forced />;
   // Platform administrators belong to no school, so every school page sends them to the console.
   if (user.role === "SUPER_ADMIN") {
     return (
       <Routes>
+        <Route path="accept-invite" element={<AcceptInvite />} />
         <Route element={<Layout />}>
           <Route path="platform" element={<Platform />} />
           <Route path="account" element={<Account />} />
@@ -39,6 +49,7 @@ export function App() {
   }
   return (
     <Routes>
+      <Route path="accept-invite" element={<AcceptInvite />} />
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="marks" element={<Marks />} />
@@ -49,6 +60,7 @@ export function App() {
         <Route path="report-forms" element={<ReportForms />} />
         <Route path="class-records" element={<ClassRecords />} />
         <Route path="classes" element={<Classes />} />
+        <Route path="staff" element={<Staff />} />
         <Route path="promotion" element={<Promotion />} />
         <Route path="school-profile" element={<SchoolProfile />} />
         <Route path="exams" element={<Exams />} />

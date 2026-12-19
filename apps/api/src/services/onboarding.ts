@@ -15,7 +15,8 @@ export interface ProvisionInput {
   contactEmail?: string | null;
   contactPhone?: string | null;
   year: number;
-  admin: { firstName: string; lastName: string; email: string; passwordHash: string };
+  /** Left out when the first administrator will join through an invite link instead. */
+  admin?: { firstName: string; lastName: string; email: string; passwordHash: string };
 }
 
 export interface ApplyResult {
@@ -167,18 +168,20 @@ export async function provisionSchool(tx: Prisma.TransactionClient, input: Provi
     },
   });
 
-  const admin = await tx.user.create({
-    data: {
-      schoolId: school.id,
-      email: input.admin.email,
-      firstName: input.admin.firstName,
-      lastName: input.admin.lastName,
-      role: "SCHOOL_ADMIN",
-      passwordHash: input.admin.passwordHash,
-      mustChangePassword: true,
-    },
-    select: { id: true, email: true, firstName: true, lastName: true },
-  });
+  const admin = input.admin
+    ? await tx.user.create({
+        data: {
+          schoolId: school.id,
+          email: input.admin.email,
+          firstName: input.admin.firstName,
+          lastName: input.admin.lastName,
+          role: "SCHOOL_ADMIN",
+          passwordHash: input.admin.passwordHash,
+          mustChangePassword: true,
+        },
+        select: { id: true, email: true, firstName: true, lastName: true },
+      })
+    : null;
 
   return { school, admin };
 }
