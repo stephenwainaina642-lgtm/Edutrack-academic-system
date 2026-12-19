@@ -3,7 +3,7 @@ import autoTable from "jspdf-autotable";
 import { downloadBlob, safeFilename } from "./download";
 import type { ReportCardsResponse, StudentRecord, StudentResult, SubjectCell, TermReportResponse, TermStudentResult } from "./types";
 
-const GREEN: [number, number, number] = [31, 111, 80];
+const GREEN: [number, number, number] = [20, 48, 92];
 const GREY: [number, number, number] = [102, 112, 133];
 
 function cellText(c: SubjectCell, key: "score" | "percent" | "grade" | "points" | "rank"): string {
