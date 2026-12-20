@@ -171,9 +171,17 @@ export interface AnalysisResponse {
   gradeOrder: string[];
   subjects: SubjectAnalysisRow[];
 }
+/** Attendance and remarks saved for a learner this term, printed on report cards. */
+export interface CardRecord {
+  daysOpen: number | null;
+  daysPresent: number | null;
+  classTeacherComment: string;
+  headTeacherComment: string;
+}
 export interface ReportCardsResponse extends ResultsResponse {
   school: { name: string; county: string | null };
   classMeans: SubjectAnalysisRow[];
+  records?: Record<string, CardRecord>;
 }
 
 export interface ComponentDef {
@@ -301,6 +309,7 @@ export interface TermReportResponse {
   scaleName: string;
   meanRule?: "BEST_SEVEN" | "ALL";
   groupsMissing?: boolean;
+  records?: Record<string, CardRecord>;
   exams: { id: string; name: string; weight: number; sharePercent: number }[];
   subjects: { code: string; subject: string }[];
   summary: { count: number; mean: number | null; highest: number | null; lowest: number | null; passRate: number | null };

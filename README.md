@@ -89,6 +89,10 @@ Mean points are the total of those seven divided by seven, rounded to the neares
 - Results, term reports, report cards, the academic record and the CSV exports all use the rule. Subjects outside the best seven are shown faded, and report cards mark the counted ones with a *.
 - Scales set to count all subjects (CBC/CBE, or a school's own scale) are unchanged.
 
+## Remarks and attendance on report cards
+
+The class teacher's remark, the principal's remark and the days present, saved under **Attendance and remarks**, print on exam report cards and term report cards. A learner with nothing saved gets a blank line to write on by hand. A long remark moves to a second page instead of being cut short.
+
 ## Exams for different classes
 
 When creating an exam you can leave every class unticked for a school-wide exam, or tick the classes it is for.
@@ -198,8 +202,7 @@ Menus show only what a role can use, and the server enforces the same rules.
 ## Roadmap
 
 1. Delivery receipts for SMS and a guardian opt-out list
-2. Form 3 and 4 report card layout with class teacher and principal remarks
-3. Notifications screen
-4. Optional AI-assisted insights, read-only over authorised data and never changing marks
-5. Self-service school sign-up, billing and plans
-6. Staff import from Excel and a per-school audit log screen
+2. Notifications screen
+3. Optional AI-assisted insights, read-only over authorised data and never changing marks
+4. Self-service school sign-up, billing and plans
+5. Staff import from Excel and a per-school audit log screen

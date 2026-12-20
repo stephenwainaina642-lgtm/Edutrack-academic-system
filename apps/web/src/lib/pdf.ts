@@ -2,7 +2,7 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { downloadBlob, safeFilename } from "./download";
 import { pdfBlob } from "./pdfSafe";
-import type { ReportCardsResponse, StudentRecord, StudentResult, SubjectCell, TermReportResponse, TermStudentResult } from "./types";
+import type { CardRecord, ReportCardsResponse, StudentRecord, StudentResult, SubjectCell, TermReportResponse, TermStudentResult } from "./types";
 
 const GREEN: [number, number, number] = [20, 48, 92];
 const GREY: [number, number, number] = [102, 112, 133];
@@ -29,6 +29,48 @@ function lastY(doc: jsPDF): number {
   return (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 0;
 }
 
+/** "Attendance: 58 of 62 days" when the class teacher has recorded it; nothing otherwise. */
+function attendanceRow(rec: CardRecord | undefined): string[][] {
+  if (!rec || rec.daysOpen === null || rec.daysPresent === null) return [];
+  return [["Attendance", `${rec.daysPresent} of ${rec.daysOpen} days`]];
+}
+
+/**
+ * The remark lines at the foot of a card. A saved remark is printed on its line, wrapped if long;
+ * with none saved the line stays blank to be written by hand. Returns the next free y.
+ */
+function drawRemarks(doc: jsPDF, startY: number, margin: number, w: number, remarks: [string, string][]): number {
+  let y = startY;
+  const textW = w - margin * 2 - 42;
+  for (const [label, comment] of remarks) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(...GREY);
+    doc.text(`${label}:`, margin, y);
+    if (comment.trim() === "") {
+      doc.line(margin + 42, y, w - margin, y);
+      y += 11;
+    } else {
+      doc.setTextColor(30, 36, 48);
+      const lines = doc.splitTextToSize(comment.trim(), textW) as string[];
+      // A long remark that would run into the footer moves to a fresh page rather than being cut short.
+      if (y + lines.length * 4.8 > doc.internal.pageSize.getHeight() - 30) {
+        doc.addPage();
+        y = 22;
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(10);
+        doc.setTextColor(...GREY);
+        doc.text(`${label} (continued):`, margin, y);
+      }
+      doc.setTextColor(30, 36, 48);
+      doc.text(lines, margin + 42, y);
+      doc.setTextColor(...GREY);
+      y += Math.max(11, lines.length * 4.8 + 4);
+    }
+  }
+  return y;
+}
+
 function drawCard(doc: jsPDF, data: ReportCardsResponse, s: StudentResult) {
   const cbc = data.exam.curriculum === "CBC_CBE";
   const ranked = data.exam.rankingPolicy !== "NONE";
@@ -53,10 +95,12 @@ function drawCard(doc: jsPDF, data: ReportCardsResponse, s: StudentResult) {
 
   doc.setTextColor(30, 36, 48);
   doc.setFontSize(10.5);
+  const rec = data.records?.[s.studentId];
   const left = [
     ["Name", s.name],
     ["Admission no", s.admissionNumber],
     ["Class", s.stream],
+    ...attendanceRow(rec),
   ];
   const best7 = data.exam.meanRule === "BEST_SEVEN";
   const right: string[][] = [["Mean score", s.meanPercent === null ? "-" : `${s.meanPercent}%`]];
@@ -126,11 +170,10 @@ function drawCard(doc: jsPDF, data: ReportCardsResponse, s: StudentResult) {
   y += 5.5 + lines.length * 5 + 8;
 
   doc.setTextColor(...GREY);
-  for (const label of ["Class teacher's remarks", "Principal's remarks"]) {
-    doc.text(`${label}:`, margin, y);
-    doc.line(margin + 42, y, w - margin, y);
-    y += 11;
-  }
+  y = drawRemarks(doc, y, margin, w, [
+    ["Class teacher's remarks", rec?.classTeacherComment ?? ""],
+    ["Principal's remarks", rec?.headTeacherComment ?? ""],
+  ]);
   doc.text("Signature:", margin, y);
   doc.line(margin + 20, y, margin + 80, y);
   doc.text("Date:", w / 2 + 8, y);
@@ -387,10 +430,12 @@ function drawTermCard(doc: jsPDF, data: TermReportResponse, s: TermStudentResult
 
   doc.setTextColor(30, 36, 48);
   doc.setFontSize(10.5);
+  const rec = data.records?.[s.studentId];
   const left = [
     ["Name", s.name],
     ["Admission no", s.admissionNumber],
     ["Class", s.stream],
+    ...attendanceRow(rec),
   ];
   const best7 = data.meanRule === "BEST_SEVEN";
   const right: string[][] = [["Term mean", s.meanPercent === null ? "-" : `${s.meanPercent}%`]];
@@ -468,11 +513,10 @@ function drawTermCard(doc: jsPDF, data: TermReportResponse, s: TermStudentResult
   y += 5.5 + lines.length * 5 + 8;
 
   doc.setTextColor(...GREY);
-  for (const label of ["Class teacher's remarks", "Principal's remarks"]) {
-    doc.text(`${label}:`, margin, y);
-    doc.line(margin + 42, y, w - margin, y);
-    y += 11;
-  }
+  y = drawRemarks(doc, y, margin, w, [
+    ["Class teacher's remarks", rec?.classTeacherComment ?? ""],
+    ["Principal's remarks", rec?.headTeacherComment ?? ""],
+  ]);
   doc.text("Signature:", margin, y);
   doc.line(margin + 20, y, margin + 80, y);
   doc.text("Date:", w / 2 + 8, y);

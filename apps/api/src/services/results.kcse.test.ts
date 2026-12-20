@@ -3,17 +3,18 @@ import { CBE_DEFAULT_BOUNDARIES, KCSE_DEFAULT_BOUNDARIES } from "./grading.js";
 
 // The database is replaced by a small in-memory exam, so the KCSE wiring in computeExamResults
 // can be checked without PostgreSQL. All names here are invented.
-const db = vi.hoisted(() => ({ exam: null as unknown, students: [] as unknown[] }));
+const db = vi.hoisted(() => ({ exam: null as unknown, students: [] as unknown[], records: [] as unknown[] }));
 
 vi.mock("../lib/prisma.js", () => ({
   prisma: {
     exam: { findFirst: async () => db.exam },
     student: { findMany: async () => db.students },
     studentSubject: { findMany: async () => [] },
+    learnerTermRecord: { findMany: async () => db.records },
   },
 }));
 
-import { computeExamResults } from "./results.js";
+import { computeExamResults, termRecordsFor } from "./results.js";
 
 const SUBJECTS = [
   { code: "101", name: "English", group: "COMPULSORY" },
@@ -172,5 +173,21 @@ describe("computeExamResults without the KCSE rule", () => {
     expect(ada.bestSeven).toBeNull();
     expect(ada.subjects.every((s) => s.counted)).toBe(true);
     expect(ada.rank).toBeNull(); // CBC ranks nobody
+  });
+});
+
+describe("termRecordsFor", () => {
+  it("keys attendance and remarks by learner and leaves learners without a record out", async () => {
+    db.records = [
+      { studentId: "a1", daysOpen: 62, daysPresent: 58, classTeacherComment: "Steady term.", headTeacherComment: null },
+    ];
+    const out = await termRecordsFor("school", "t3", ["a1", "b2"]);
+    expect(out).toEqual({
+      a1: { daysOpen: 62, daysPresent: 58, classTeacherComment: "Steady term.", headTeacherComment: "" },
+    });
+  });
+
+  it("does no lookup for an empty class", async () => {
+    expect(await termRecordsFor("school", "t3", [])).toEqual({});
   });
 });

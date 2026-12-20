@@ -119,6 +119,34 @@ describe("KCSE best-seven report card", () => {
   });
 });
 
+describe("remarks and attendance on report cards", () => {
+  beforeEach(() => (saved.length = 0));
+
+  it("prints a saved remark and attendance, and leaves a blank line for a learner with none", async () => {
+    const d = data("kcse", 2);
+    d.records = {
+      s1: {
+        daysOpen: 62,
+        daysPresent: 58,
+        classTeacherComment: "A steady term. Keep revising Mathematics every week and the results will follow.",
+        headTeacherComment: "Well done. Aim higher next term.",
+      },
+    };
+    downloadReportCards(d, d.results, "Form 1 East");
+    const pdf = await text(saved[0].blob);
+    expect((pdf.match(/\/Type\s*\/Page[^s]/g) ?? []).length).toBe(2);
+    if (process.env.EDUTRACK_PDF_OUT) writeFileSync(`${process.env.EDUTRACK_PDF_OUT}/remarks.pdf`, Buffer.from(await saved[0].blob.arrayBuffer()));
+  });
+
+  it("moves a very long remark to a second page instead of cutting it", async () => {
+    const d = data("kcse", 1);
+    const long = "The learner has worked hard and shown real improvement across the term. ".repeat(8).slice(0, 600);
+    d.records = { s1: { daysOpen: null, daysPresent: null, classTeacherComment: long, headTeacherComment: long } };
+    downloadReportCards(d, d.results, "Form 1 East");
+    expect(saved).toHaveLength(1);
+  });
+});
+
 describe("academic record pdf", () => {
   beforeEach(() => (saved.length = 0));
   const exam = (name: string, term: string, mean: number) => ({

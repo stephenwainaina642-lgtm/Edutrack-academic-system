@@ -9,6 +9,7 @@ import {
   computeExamResults,
   computeSubjectAnalysis,
   computeTermResults,
+  termRecordsFor,
   teacherStreamIds,
   type ResultScope,
 } from "../services/results.js";
@@ -278,7 +279,8 @@ examsRouter.get(
     ]);
     if (!school) return res.status(404).json({ error: "School not found" });
     if (!result.ok) return res.status(result.code).json({ error: result.message });
-    res.json({ school, ...result.data });
+    const records = await termRecordsFor(schoolId, result.data.termId, result.data.results.map((r) => r.studentId));
+    res.json({ school, ...result.data, records });
   }),
 );
 
@@ -323,6 +325,7 @@ examsRouter.get(
     if (results.exam.status === "DRAFT" || results.exam.status === "OPEN") {
       return res.status(409).json({ error: "Report cards are available once marking has started" });
     }
-    res.json({ school, ...results, classMeans: analysis.subjects });
+    const records = await termRecordsFor(schoolId, results.exam.termId, results.results.map((r) => r.studentId));
+    res.json({ school, ...results, classMeans: analysis.subjects, records });
   }),
 );

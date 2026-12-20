@@ -92,6 +92,30 @@ export interface StudentResult {
   rank: number | null;
 }
 
+/** What a report card prints from the learner's term record: attendance and the two remarks. */
+export interface CardRecord {
+  daysOpen: number | null;
+  daysPresent: number | null;
+  classTeacherComment: string;
+  headTeacherComment: string;
+}
+
+/** Term records for the learners on a set of report cards, keyed by learner id. Learners without one are left out. */
+export async function termRecordsFor(schoolId: string, termId: string, studentIds: string[]): Promise<Record<string, CardRecord>> {
+  if (studentIds.length === 0) return {};
+  const rows = await prisma.learnerTermRecord.findMany({ where: { schoolId, termId, studentId: { in: studentIds } } });
+  const out: Record<string, CardRecord> = {};
+  for (const r of rows) {
+    out[r.studentId] = {
+      daysOpen: r.daysOpen,
+      daysPresent: r.daysPresent,
+      classTeacherComment: r.classTeacherComment ?? "",
+      headTeacherComment: r.headTeacherComment ?? "",
+    };
+  }
+  return out;
+}
+
 export async function computeExamResults(schoolId: string, examId: string, scope: ResultScope, passMark = 50) {
   const exam = await prisma.exam.findFirst({
     where: { id: examId, schoolId },
@@ -220,6 +244,7 @@ export async function computeExamResults(schoolId: string, examId: string, scope
       id: exam.id,
       name: exam.name,
       status: exam.status,
+      termId: exam.termId,
       term: exam.term.name,
       year: exam.term.academicYear.name,
       curriculum: scale.curriculum,
@@ -577,6 +602,7 @@ function buildTermData(
   const first = parts[0].exam;
   return {
     term: { name: first.term.name, year: first.term.academicYear.name },
+    termId: first.termId,
     curriculum: scale.curriculum,
     rankingPolicy: scale.rankingPolicy,
     scaleName: scale.name,
