@@ -59,6 +59,20 @@ Subjects that were created before electives existed are treated as electives if 
 
 A subject is either **compulsory** (everyone takes it) or an **elective**. For an elective, Setup, Subjects, **Who takes it** lets you tick the learners in each class. Opening an exam then creates entries only for learners who take the subject, marks sheets list only them, and learners who do not take it show as exempt in results instead of missing.
 
+## Dashboards by role
+
+Each role opens on a dashboard built from live data, and sees only figures it is allowed to see.
+
+| Role | Dashboard |
+| --- | --- |
+| Administrator, principal, deputy | School totals, latest mean and pass rate, learners needing support, marking progress, exam workflow, class, learning-area and gender comparison, grade spread, trend over recent exams, reports to review |
+| Director of studies, exam officer | The same performance and marking views; the director also reviews reports |
+| Head of department | Performance and marking for the subjects in their department only |
+| Teacher | What they still have to enter, and results for their own classes and subjects |
+| Registrar | Learners by class and gender, records missing a guardian phone, UPI or date of birth, recent admissions |
+
+Exams with the same name in the same term (one per class) count as one sitting. Pass mark and support threshold come from the School profile. A learner with no mark is left out of averages, never counted as zero.
+
 ## Exams for different classes
 
 When creating an exam you can leave every class unticked for a school-wide exam, or tick the classes it is for.
