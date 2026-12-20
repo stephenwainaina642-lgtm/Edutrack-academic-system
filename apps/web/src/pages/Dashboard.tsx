@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Checklist } from "../components/Checklist";
-import { Empty, Notice, Tile, fmt } from "../components/ui";
+import { Empty, Notice, Tile, fmt, plural } from "../components/ui";
 import { roleLabel, useAuth } from "../lib/auth";
 import { useFetch } from "../lib/hooks";
 
@@ -85,17 +85,21 @@ export function Dashboard() {
 
   return (
     <>
-      <div className="page-head">
+      <header className="masthead">
         <div>
           <h2>
             {greeting()}, {user?.firstName}
           </h2>
-          <p className="muted" style={{ margin: 0 }}>
-            {user?.school?.name} · {user ? roleLabel(user.role) : ""}
-            {data?.department ? ` · ${data.department}` : ""}
+          <p>
+            {user?.school?.name}, {user ? roleLabel(user.role).toLowerCase() : ""}
+            {data?.department ? `, ${data.department}` : ""}
           </p>
         </div>
-      </div>
+        <div className="stamp">
+          <strong>{new Date().toLocaleDateString("en-KE", { day: "numeric", month: "long", year: "numeric" })}</strong>
+          {new Date().toLocaleDateString("en-KE", { weekday: "long" })}
+        </div>
+      </header>
 
       {canSetUp && <Checklist />}
       {error && <Notice>{error}</Notice>}
@@ -270,7 +274,7 @@ function PerformancePanel({ p, kind }: { p: Performance; kind: Overview["kind"] 
       <p className="small muted">
         {p.needSupport > 0 ? (
           <>
-            {p.needSupport} learner(s) averaged below {p.supportThreshold}%. <Link to="/insights">See who needs support</Link>.{" "}
+            {plural(p.needSupport, "learner")} averaged below {p.supportThreshold}%. <Link to="/insights">See who needs support</Link>.{" "}
           </>
         ) : null}
         <Link to="/class-analysis">Open the full class analysis</Link>.
@@ -377,7 +381,7 @@ function WorkflowPanel({ counts }: { counts: Record<string, number> }) {
       </div>
       {(counts.VALIDATED ?? 0) > 0 && (
         <p className="small muted" style={{ margin: 0 }}>
-          {counts.VALIDATED} exam(s) are validated and waiting to be published. <Link to="/exams">Open examinations</Link>.
+          {counts.VALIDATED === 1 ? "1 exam is" : `${counts.VALIDATED} exams are`} validated and waiting to be published. <Link to="/exams">Open examinations</Link>.
         </p>
       )}
     </section>
@@ -483,7 +487,7 @@ function RegistryPanel({ r }: { r: Registry }) {
               .filter(([, n]) => n > 0)
               .map(([label, n]) => (
                 <li key={label}>
-                  {n} learner(s) without {label}
+                  {plural(n, "learner")} without {label}
                 </li>
               ))}
           </ul>

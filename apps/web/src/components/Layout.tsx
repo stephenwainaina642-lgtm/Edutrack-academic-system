@@ -50,6 +50,9 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
 
 const PLATFORM_GROUPS = [{ label: "Platform", items: [{ to: "/platform", label: "Schools", icon: "shield" }] as NavItem[] }];
 
+const todayLabel = () =>
+  new Date().toLocaleDateString("en-KE", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
 export function Layout() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
@@ -71,9 +74,7 @@ export function Layout() {
     <div className={`app${open ? " menu-open" : ""}`}>
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark">
-            <Icon name="book" size={20} />
-          </div>
+          <div className="brand-mark" aria-hidden="true">E</div>
           <div>
             <div className="brand-name">EduTrack</div>
             <div className="brand-sub">Examination analysis</div>
@@ -115,6 +116,11 @@ export function Layout() {
       </aside>
       <div className="scrim" onClick={() => setOpen(false)} />
       <div className="main">
+        <header className="masterbar">
+          <strong>{user?.school?.name ?? "EduTrack platform"}</strong>
+          <span className="dot" aria-hidden="true" />
+          <span>{todayLabel()}</span>
+        </header>
         <div className="topbar">
           <button className="ghost" onClick={() => setOpen(true)} aria-label="Open menu">
             <Icon name="menu" />

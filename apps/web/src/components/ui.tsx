@@ -52,6 +52,9 @@ export function Tile({ value, label }: { value: ReactNode; label: string }) {
   );
 }
 
+/** "1 exam", "3 exams". */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 export const fmt = (n: number | null | undefined, digits = 1) =>
   n === null || n === undefined ? "–" : n.toFixed(digits).replace(/\.0+$/, "");
 
