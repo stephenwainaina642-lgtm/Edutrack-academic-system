@@ -52,6 +52,9 @@ export function Tile({ value, label }: { value: ReactNode; label: string }) {
   );
 }
 
+/** FEMALE -> "Female", for display. */
+export const genderLabel = (g: string | null | undefined) => (g ? g.charAt(0).toUpperCase() + g.slice(1).toLowerCase() : "–");
+
 /** "1 exam", "3 exams". */
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

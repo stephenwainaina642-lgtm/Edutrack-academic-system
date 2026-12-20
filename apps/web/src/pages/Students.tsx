@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Empty, Field, Notice } from "../components/ui";
+import { Empty, Field, Notice, genderLabel } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { downloadCsv } from "../lib/download";
@@ -107,7 +107,7 @@ export function Students() {
         }),
       });
       setForm({ ...form, admissionNumber: "", firstName: "", lastName: "", guardianName: "", guardianPhone: "", guardianEmail: "", upi: "", dateOfBirth: "" });
-      setMsg({ kind: "ok", text: "Student added." });
+      setMsg({ kind: "ok", text: "Learner added." });
       void list.reload();
     } catch (err) {
       setMsg({ kind: "error", text: errorMessage(err) });
@@ -173,13 +173,13 @@ export function Students() {
 
   return (
     <>
-      <h2>Students</h2>
+      <h2>Learners</h2>
       {streams.length === 0 && !setup.loading && (
         <Notice kind="info">Create at least one class and stream under Setup before adding students.</Notice>
       )}
 
       <details className="panel" open>
-        <summary>Add a student</summary>
+        <summary>Add a learner</summary>
         <form className="grid-form" onSubmit={add}>
           <Field label="Admission no">
             <input value={form.admissionNumber} onChange={(e) => setForm({ ...form, admissionNumber: e.target.value })} required />
@@ -229,7 +229,7 @@ export function Students() {
             <input type="email" value={form.guardianEmail} onChange={(e) => setForm({ ...form, guardianEmail: e.target.value })} />
           </Field>
           <div className="form-actions">
-            <button disabled={streams.length === 0}>Add student</button>
+            <button disabled={streams.length === 0}>Add learner</button>
           </div>
         </form>
         {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
@@ -321,7 +321,7 @@ export function Students() {
                   <td>
                     {s.stream.classLevel.name} {s.stream.name}
                   </td>
-                  <td>{s.gender ?? "–"}</td>
+                  <td>{genderLabel(s.gender)}</td>
                   <td>{s.upi ?? "–"}</td>
                   <td>{s.guardianPhone ?? "–"}</td>
                   <td>{s.guardianEmail ?? "–"}</td>
