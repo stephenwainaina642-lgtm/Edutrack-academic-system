@@ -111,6 +111,13 @@ enum MessageChannel {
   EMAIL
 }
 
+// What the phone network reported back about an SMS. Only SMS that were sent have one.
+enum DeliveryStatus {
+  PENDING // handed to the network, no report yet
+  DELIVERED
+  FAILED
+}
+
 enum MessageStatus {
   SENT
   FAILED
@@ -163,6 +170,7 @@ model School {
   auditLogs       AuditLog[]
   notifications   Notification[]
   messages        MessageLog[]
+  messageOptOuts  MessageOptOut[]
   learnerRecords  LearnerTermRecord[]
   invites         StaffInvite[]
 }
@@ -490,6 +498,8 @@ model Notification {
   userId    String
   user      User     @relation(fields: [userId], references: [id])
   message   String
+  // An in-app path to open when the notification is clicked, such as /reports.
+  link      String?
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
 
@@ -528,8 +538,29 @@ model MessageLog {
   sentById    String?
   createdAt   DateTime       @default(now())
 
+  // Delivery receipt from the SMS provider.
+  deliveryStatus DeliveryStatus?
+  deliveredAt    DateTime?
+  deliveryNote   String?
+
   @@index([schoolId, examId])
   @@index([studentId])
+  @@index([providerRef])
+}
+
+// A guardian who has asked not to be messaged. Checked before every send. The recipient is stored
+// normalised: +254XXXXXXXXX for SMS, lower case for email.
+model MessageOptOut {
+  id          String         @id @default(cuid())
+  schoolId    String
+  school      School         @relation(fields: [schoolId], references: [id])
+  channel     MessageChannel
+  recipient   String
+  reason      String?
+  createdById String?
+  createdAt   DateTime       @default(now())
+
+  @@unique([schoolId, channel, recipient])
 }
 
 
