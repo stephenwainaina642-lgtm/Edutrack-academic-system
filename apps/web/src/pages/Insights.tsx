@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { examLabel } from "../lib/examLabel";
 import { Empty, Field, Notice, band, fmt } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { useExams, useFetch, useSetup } from "../lib/hooks";
@@ -148,7 +149,7 @@ export function Insights() {
               <select value={examId} onChange={(e) => setExamId(e.target.value)}>
                 {started.map((e) => (
                   <option key={e.id} value={e.id}>
-                    {e.name} ({e.term.name} {e.term.academicYear.name})
+                    {examLabel(e)} ({e.term.name} {e.term.academicYear.name})
                   </option>
                 ))}
               </select>

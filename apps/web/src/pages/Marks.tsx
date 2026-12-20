@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { examLabel } from "../lib/examLabel";
 import { Empty, Field, Notice } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -144,13 +145,15 @@ export function Marks() {
   const examSubject = subjectOptions.find((s) => s.id === subjectId);
 
   const streamOptions = useMemo(() => {
-    const all = (setup.data?.classLevels ?? []).flatMap((c) => c.streams.map((s) => ({ id: s.id, label: `${c.name} ${s.name}` })));
+    // An exam set for one class only lists that class's streams.
+    const levels = (setup.data?.classLevels ?? []).filter((c) => !exam?.classLevel || c.id === exam.classLevel.id);
+    const all = levels.flatMap((c) => c.streams.map((s) => ({ id: s.id, label: `${c.name} ${s.name}` })));
     if (!isTeacher) return all;
     const allowed = new Set(
       (mine.data?.assignments ?? []).filter((a) => a.subjectId === examSubject?.subjectId).map((a) => a.streamId),
     );
     return all.filter((s) => allowed.has(s.id));
-  }, [setup.data, isTeacher, mine.data, examSubject]);
+  }, [setup.data, isTeacher, mine.data, examSubject, exam]);
 
   useEffect(() => {
     if (!examId && openExams.length > 0) setExamId(openExams[0].id);
@@ -360,7 +363,7 @@ export function Marks() {
             <select value={examId} onChange={(e) => setExamId(e.target.value)}>
               {openExams.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.name} ({e.term.name} {e.term.academicYear.name})
+                  {examLabel(e)} ({e.term.name} {e.term.academicYear.name})
                 </option>
               ))}
             </select>

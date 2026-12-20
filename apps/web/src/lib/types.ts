@@ -95,6 +95,8 @@ export interface Exam {
   status: ExamStatus;
   term: { id: string; name: string; academicYear: { name: string } };
   gradeScale: { id: string; name: string; curriculum: Curriculum; rankingPolicy: RankingPolicy };
+  /** Set when the exam was made for one class; null for a school-wide exam. */
+  classLevel?: { id: string; name: string } | null;
   subjects: ExamSubjectInfo[];
 }
 

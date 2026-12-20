@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { examLabel } from "../lib/examLabel";
 import { Empty, Field, Notice, Tile, band, fmt, pct } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { downloadCsv, safeFilename } from "../lib/download";
@@ -152,7 +153,7 @@ export function TermReports() {
             <div key={e.id} className="subject-pick">
               <label className="check">
                 <input type="checkbox" checked={on} onChange={(ev) => toggle(e.id, ev.target.checked)} />
-                <span>{e.name}</span>
+                <span>{examLabel(e)}</span>
               </label>
               {on && (
                 <label className="field inline">

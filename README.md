@@ -59,6 +59,15 @@ Subjects that were created before electives existed are treated as electives if 
 
 A subject is either **compulsory** (everyone takes it) or an **elective**. For an elective, Setup, Subjects, **Who takes it** lets you tick the learners in each class. Opening an exam then creates entries only for learners who take the subject, marks sheets list only them, and learners who do not take it show as exempt in results instead of missing.
 
+## Exams for different classes
+
+When creating an exam you can leave every class unticked for a school-wide exam, or tick the classes it is for.
+
+- **Same format:** tick several classes and EduTrack makes one exam per class with the same subjects, maximum marks and papers. A class that does not offer a chosen learning area (for example PP1 and Integrated Science) simply leaves it out, and you are told which.
+- **Different format:** make a separate exam for that class with its own subjects and maximums, for example Grade 4 out of 60 and Grade 8 out of 100.
+- An exam for one class opens entries only for that class's learners, lists only that class on the marks page, and cannot be combined in a term report with an exam for another class.
+- Existing exams stay school-wide.
+
 ## Papers and CATs
 
 When creating an exam, choose **Split into papers / CATs** for a subject and give each a name, maximum and weighting. Example: Paper 1 out of 80 (weight 50) and CAT out of 30 (weight 50) on a subject out of 100: scores of 60 and 24 give 75% and 80%, averaged to 77.5 out of 100.
@@ -159,9 +168,8 @@ Menus show only what a role can use, and the server enforces the same rules.
 ## Roadmap
 
 1. Delivery receipts for SMS and a guardian opt-out list
-2. Exams scoped to one class level, with different subjects and maximums per class
-3. KCSE mean grade rules (best seven, subject groups) and the Form 3 and 4 report card
-4. Notifications screen
-5. Optional AI-assisted insights, read-only over authorised data and never changing marks
-6. Self-service school sign-up, billing and plans
-7. Staff import from Excel and a per-school audit log screen
+2. KCSE mean grade rules (best seven, subject groups) and the Form 3 and 4 report card
+3. Notifications screen
+4. Optional AI-assisted insights, read-only over authorised data and never changing marks
+5. Self-service school sign-up, billing and plans
+6. Staff import from Excel and a per-school audit log screen

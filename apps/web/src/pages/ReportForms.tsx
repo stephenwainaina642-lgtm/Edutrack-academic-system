@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { examLabel } from "../lib/examLabel";
 import { Link } from "react-router-dom";
 import { ClassPicker, classParams, useClassOptions } from "../components/ClassPicker";
 import { Empty, Field, Notice, Tile, fmt } from "../components/ui";
@@ -71,7 +72,7 @@ export function ReportForms() {
           <select value={endId} onChange={(e) => setEndId(e.target.value)}>
             {published.map((e) => (
               <option key={e.id} value={e.id}>
-                {e.name} · {e.term.name} {e.term.academicYear.name}
+                {examLabel(e)} · {e.term.name} {e.term.academicYear.name}
               </option>
             ))}
           </select>
@@ -81,7 +82,7 @@ export function ReportForms() {
             <option value="">None</option>
             {midChoices.map((e) => (
               <option key={e.id} value={e.id}>
-                {e.name}
+                {examLabel(e)}
               </option>
             ))}
           </select>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { examLabel } from "../lib/examLabel";
 import { ClassPicker, classParams, useClassOptions } from "../components/ClassPicker";
 import { Empty, Field, Notice, Tile, fmt } from "../components/ui";
 import { downloadCsv, safeFilename } from "../lib/download";
@@ -78,7 +79,7 @@ export function ClassAnalysis() {
           <select value={examId} onChange={(e) => setExamId(e.target.value)}>
             {available.map((e) => (
               <option key={e.id} value={e.id}>
-                {e.name} · {e.term?.name} {e.term?.academicYear?.name}
+                {examLabel(e)} · {e.term?.name} {e.term?.academicYear?.name}
               </option>
             ))}
           </select>

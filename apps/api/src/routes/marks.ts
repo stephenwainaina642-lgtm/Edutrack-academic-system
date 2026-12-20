@@ -71,7 +71,12 @@ marksRouter.get(
       : { OR: [{ subjects: { some: { subjectId: es.subjectId } } }, { marks: { some: { examSubjectId: es.id } } }] };
 
     const students = await prisma.student.findMany({
-      where: { schoolId, active: true, ...studentScope({ streamId, allowedStreamIds }), ...takesFilter },
+      where: {
+        schoolId,
+        active: true,
+        ...studentScope({ streamId, allowedStreamIds, classLevelId: es.exam.classLevelId ?? undefined }),
+        ...takesFilter,
+      },
       include: {
         stream: { include: { classLevel: true } },
         marks: { where: { examSubjectId: es.id } },
@@ -154,9 +159,10 @@ marksRouter.put(
     const studentIds = entries.map((e) => e.studentId);
     const students = await prisma.student.findMany({
       where: { schoolId, id: { in: studentIds } },
-      select: { id: true, streamId: true },
+      select: { id: true, streamId: true, stream: { select: { classLevelId: true } } },
     });
     const streamOf = new Map(students.map((s) => [s.id, s.streamId]));
+    const levelOf = new Map(students.map((s) => [s.id, s.stream.classLevelId]));
 
     // Teachers may only enter marks for the subject and streams assigned to them.
     let allowedStreams: Set<string> | null = null;
@@ -184,6 +190,10 @@ marksRouter.put(
       const streamId = streamOf.get(e.studentId);
       if (!streamId) {
         rejected.push({ studentId: e.studentId, error: "Student not found in this school" });
+        continue;
+      }
+      if (es.exam.classLevelId && levelOf.get(e.studentId) !== es.exam.classLevelId) {
+        rejected.push({ studentId: e.studentId, error: "This learner is not in the class this exam was set for" });
         continue;
       }
       if (allowedStreams && !allowedStreams.has(streamId)) {

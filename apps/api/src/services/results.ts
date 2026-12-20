@@ -36,6 +36,11 @@ export async function teacherStreamIds(userId: string): Promise<string[]> {
   return [...new Set([...rows.map((r) => r.streamId), ...classes.map((c) => c.id)])];
 }
 
+/** An exam set for a class level fixes the level; school-wide exams keep whatever the caller asked for. */
+export function withExamLevel(scope: ResultScope, exam: { classLevelId: string | null }): ResultScope {
+  return exam.classLevelId ? { ...scope, classLevelId: exam.classLevelId } : scope;
+}
+
 /** Prisma filter for students, applying the requested stream and any teacher restriction. */
 export function studentScope(scope: ResultScope): {
   streamId?: string | { in: string[] };
@@ -92,8 +97,9 @@ export async function computeExamResults(schoolId: string, examId: string, scope
 
   const scale = exam.gradeScale;
   const boundaries: Boundary[] = scale.boundaries;
+  // An exam set for one class level only ever covers the learners of that level.
   const students = await prisma.student.findMany({
-    where: { schoolId, active: true, ...studentScope(scope) },
+    where: { schoolId, active: true, ...studentScope(withExamLevel(scope, exam)) },
     include: {
       stream: { include: { classLevel: true } },
       marks: { where: { examSubject: { examId: exam.id } } },
@@ -218,7 +224,7 @@ export async function computeSubjectAnalysis(schoolId: string, examId: string, s
   const marks = await prisma.mark.findMany({
     where: {
       examSubject: { examId: exam.id },
-      student: { schoolId, active: true, ...studentScope(scope) },
+      student: { schoolId, active: true, ...studentScope(withExamLevel(scope, exam)) },
     },
   });
 
@@ -397,6 +403,9 @@ export async function computeTermResults(
   }
   if (new Set(exams.map((e) => e.termId)).size !== 1) {
     return { ok: false, code: 400, message: "Choose exams from the same term" };
+  }
+  if (new Set(exams.map((e) => e.classLevelId ?? "")).size !== 1) {
+    return { ok: false, code: 400, message: "Choose exams that were set for the same class" };
   }
   if (new Set(exams.map((e) => e.gradeScale.curriculum)).size !== 1) {
     return { ok: false, code: 400, message: "Exams must use the same curriculum" };

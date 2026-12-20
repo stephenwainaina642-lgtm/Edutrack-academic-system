@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { examLabel } from "../lib/examLabel";
 import { Empty, Field, Notice } from "../components/ui";
 import { api } from "../lib/api";
 import { errorMessage, useExams, useFetch, useSetup } from "../lib/hooks";
@@ -86,9 +87,9 @@ function ExamCard({ exam, onChanged }: { exam: Exam; onChanged: () => void }) {
     <section className="panel">
       <div className="toolbar between">
         <div>
-          <strong>{exam.name}</strong>
+          <strong>{examLabel(exam)}</strong>
           <div className="muted small">
-            {exam.term.name} {exam.term.academicYear.name} · {exam.gradeScale.name} · {exam.subjects.length} subjects
+            {exam.classLevel ? "" : "Whole school · "}{exam.term.name} {exam.term.academicYear.name} · {exam.gradeScale.name} · {exam.subjects.length} subjects
           </div>
         </div>
         <span className={`pill s-${exam.status.toLowerCase()}`}>{LABEL[exam.status]}</span>
@@ -125,10 +126,17 @@ export function Exams() {
   const [termId, setTermId] = useState("");
   const [scaleId, setScaleId] = useState("");
   const [picked, setPicked] = useState<Record<string, Pick>>({});
+  const [levelIds, setLevelIds] = useState<Set<string>>(new Set());
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const s = setup.data;
   const terms = (s?.academicYears ?? []).flatMap((y) => y.terms.map((t) => ({ id: t.id, label: `${t.name} ${y.name}` })));
+  const levels = [...(s?.classLevels ?? [])].sort((a, b) => a.order - b.order);
+  const chosenLevels = levels.filter((l) => levelIds.has(l.id));
+  // With classes chosen, only learning areas that at least one of them offers can be picked.
+  const subjectChoices = (s?.subjects ?? []).filter(
+    (sub) => chosenLevels.length === 0 || chosenLevels.some((l) => (l.offered ?? []).length === 0 || (l.offered ?? []).some((o) => o.subjectId === sub.id)),
+  );
 
   function toggle(subjectId: string, on: boolean) {
     setPicked((p) => {
@@ -162,13 +170,24 @@ export function Exams() {
         : {}),
     }));
     try {
-      await api("/exams", {
+      const r = await api<{ exams?: unknown[]; notes?: { level: string | null; left_out: string[] }[] }>("/exams", {
         method: "POST",
-        body: JSON.stringify({ name: name.trim(), termId: termId || terms[0]?.id, gradeScaleId: scaleId || s?.gradeScales[0]?.id, subjects }),
+        body: JSON.stringify({
+          name: name.trim(),
+          termId: termId || terms[0]?.id,
+          gradeScaleId: scaleId || s?.gradeScales[0]?.id,
+          classLevelIds: [...levelIds],
+          subjects,
+        }),
       });
+      const made = r.exams?.length ?? 1;
+      const left = (r.notes ?? []).map((n) => `${n.level} does not offer ${n.left_out.join(", ")}`);
       setName("");
       setPicked({});
-      setMsg({ kind: "ok", text: "Exam created as a draft. Move it to Open for entry when you are ready." });
+      setMsg({
+        kind: "ok",
+        text: `${made === 1 ? "Exam created" : `${made} exams created, one for each class`} as ${made === 1 ? "a draft" : "drafts"}. Move ${made === 1 ? "it" : "them"} to Open for entry when you are ready.${left.length ? ` Left out: ${left.join("; ")}.` : ""}`,
+      });
       void exams.reload();
     } catch (err) {
       setMsg({ kind: "error", text: errorMessage(err) });
@@ -212,9 +231,29 @@ export function Exams() {
                 </select>
               </Field>
             </div>
+            <p className="muted small">
+              Set for: leave every class unticked for a school-wide exam, or tick the classes. Ticking several makes one exam per class with the same
+              subjects and maximum marks. If a class needs different subjects or maximums, make its exam separately.
+            </p>
+            <div className="chips">
+              {levels.map((l) => (
+                <label key={l.id}>
+                  <input
+                    type="checkbox"
+                    checked={levelIds.has(l.id)}
+                    onChange={(e) => {
+                      const n = new Set(levelIds);
+                      e.target.checked ? n.add(l.id) : n.delete(l.id);
+                      setLevelIds(n);
+                    }}
+                  />
+                  {l.name}
+                </label>
+              ))}
+            </div>
             <p className="muted small">Subjects in this exam, and the maximum mark for each:</p>
             <div className="subject-picks">
-              {(s?.subjects ?? []).map((sub) => {
+              {subjectChoices.map((sub) => {
                 const p = picked[sub.id];
                 const setP = (change: Partial<Pick>) => setPicked({ ...picked, [sub.id]: { ...p, ...change } });
                 return (
@@ -289,7 +328,7 @@ export function Exams() {
             </div>
             <div className="row">
               <button>Create exam</button>
-              <button type="button" className="ghost" onClick={() => setPicked(Object.fromEntries((s?.subjects ?? []).map((x) => [x.id, { max: "100", comps: [] }])))}>
+              <button type="button" className="ghost" onClick={() => setPicked(Object.fromEntries(subjectChoices.map((x) => [x.id, { max: "100", comps: [] }])))}>
                 Select all
               </button>
             </div>
@@ -304,7 +343,7 @@ export function Exams() {
         <ExamCard key={e.id} exam={e} onChanged={() => void exams.reload()} />
       ))}
       <p className="muted small">
-        Opening an exam creates an empty entry for every active learner in every subject. For subjects a learner does not take (such as electives), the teacher marks them Exempt so they are not counted.
+        Opening an exam creates an empty entry for every active learner in every subject (only the learners of its class, for an exam set for one class). For subjects a learner does not take (such as electives), the teacher marks them Exempt so they are not counted.
       </p>
     </>
   );

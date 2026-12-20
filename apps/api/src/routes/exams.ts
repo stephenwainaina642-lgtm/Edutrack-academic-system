@@ -12,6 +12,7 @@ import {
   teacherStreamIds,
   type ResultScope,
 } from "../services/results.js";
+import { planExams } from "../services/examPlan.js";
 import { ACADEMIC_OFFICE, RESULT_VIEWERS } from "../services/permissions.js";
 
 export const examsRouter = Router();
@@ -42,6 +43,7 @@ examsRouter.get(
       include: {
         term: { include: { academicYear: true } },
         gradeScale: { select: { id: true, name: true, curriculum: true, rankingPolicy: true } },
+        classLevel: { select: { id: true, name: true } },
         subjects: { include: { subject: true }, orderBy: { subject: { code: "asc" } } },
       },
     });
@@ -55,6 +57,12 @@ const createSchema = z.object({
   gradeScaleId: z.string().min(1),
   startsOn: z.coerce.date().optional(),
   endsOn: z.coerce.date().optional(),
+  /**
+   * The classes this exam is set for. One exam is made per class, all with the same subjects and
+   * maximum marks. Leave empty for a school-wide exam. A class with different subjects or maximums
+   * gets its own exam.
+   */
+  classLevelIds: z.array(z.string().min(1)).max(20).default([]),
   subjects: z
     .array(
       z.object({
@@ -96,27 +104,53 @@ examsRouter.post(
     const ownSubjects = await prisma.subject.count({ where: { schoolId, id: { in: subjectIds } } });
     if (ownSubjects !== subjectIds.length) return res.status(400).json({ error: "One or more subjects were not found in this school" });
 
-    const exam = await prisma.exam.create({
-      data: {
-        schoolId,
-        name: data.name,
-        termId: data.termId,
-        gradeScaleId: data.gradeScaleId,
-        startsOn: data.startsOn,
-        endsOn: data.endsOn,
-        subjects: {
-          create: data.subjects.map((s) => ({
-            subjectId: s.subjectId,
-            maxMarks: s.maxMarks,
-            weight: s.weight,
-            components: s.components ?? undefined,
-          })),
-        },
-      },
-      include: { subjects: true },
-    });
-    await audit({ schoolId, userId: req.user!.id, action: "exam.create", entity: "Exam", entityId: exam.id });
-    res.status(201).json({ exam });
+    // One exam per chosen class (or a single school-wide exam when none is chosen).
+    const levelRows = data.classLevelIds.length
+      ? await prisma.classLevel.findMany({
+          where: { schoolId, id: { in: [...new Set(data.classLevelIds)] } },
+          include: { subjects: { select: { subjectId: true } } },
+          orderBy: { order: "asc" },
+        })
+      : [];
+    if (levelRows.length !== new Set(data.classLevelIds).size) return res.status(400).json({ error: "One of the classes was not found" });
+    const { plans, problems } = planExams(
+      levelRows.map((l) => ({ id: l.id, name: l.name, offered: new Set(l.subjects.map((x) => x.subjectId)) })),
+      data.subjects.map((s) => ({ subjectId: s.subjectId, maxMarks: s.maxMarks, weight: s.weight, components: s.components })),
+    );
+    if (problems.length > 0) return res.status(400).json({ error: problems.join(". ") });
+
+    const exams = await prisma.$transaction(
+      plans.map((plan) =>
+        prisma.exam.create({
+          data: {
+            schoolId,
+            name: data.name,
+            termId: data.termId,
+            gradeScaleId: data.gradeScaleId,
+            classLevelId: plan.classLevelId,
+            startsOn: data.startsOn,
+            endsOn: data.endsOn,
+            subjects: {
+              create: plan.subjects.map((s) => ({
+                subjectId: s.subjectId,
+                maxMarks: s.maxMarks,
+                weight: s.weight,
+                components: s.components ?? undefined,
+              })),
+            },
+          },
+          include: { subjects: true },
+        }),
+      ),
+    );
+    for (const exam of exams) {
+      await audit({ schoolId, userId: req.user!.id, action: "exam.create", entity: "Exam", entityId: exam.id });
+    }
+    const subjectName = new Map((await prisma.subject.findMany({ where: { schoolId, id: { in: subjectIds } }, select: { id: true, name: true } })).map((x) => [x.id, x.name]));
+    const notes = plans
+      .filter((p) => p.dropped.length > 0)
+      .map((p) => ({ level: p.levelName, left_out: p.dropped.map((id) => subjectName.get(id) ?? id) }));
+    res.status(201).json({ exam: exams[0], exams, notes });
   }),
 );
 
@@ -158,7 +192,10 @@ examsRouter.patch(
     // (everyone for compulsory subjects, enrolled learners for electives) so submission
     // progress is visible from the start.
     if (status === "OPEN" && exam.status === "DRAFT") {
-      const students = await prisma.student.findMany({ where: { schoolId, active: true }, select: { id: true } });
+      const students = await prisma.student.findMany({
+        where: { schoolId, active: true, ...(exam.classLevelId ? { stream: { classLevelId: exam.classLevelId } } : {}) },
+        select: { id: true },
+      });
       const enrolled = await enrolledSet(
         students.map((s) => s.id),
         exam.subjects.map((es) => es.subjectId),

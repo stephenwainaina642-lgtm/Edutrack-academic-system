@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { examLabel } from "../lib/examLabel";
 import { GuardianMessages } from "../components/GuardianMessages";
 import { Empty, Field, Notice, Tabs, Tile, band, fmt, pct } from "../components/ui";
 import { api } from "../lib/api";
@@ -123,7 +124,7 @@ export function Results() {
           <select value={examId} onChange={(e) => setExamId(e.target.value)}>
             {available.map((e) => (
               <option key={e.id} value={e.id}>
-                {e.name} ({e.term.name} {e.term.academicYear.name})
+                {examLabel(e)} ({e.term.name} {e.term.academicYear.name})
               </option>
             ))}
           </select>
