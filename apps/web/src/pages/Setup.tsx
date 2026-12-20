@@ -211,9 +211,17 @@ function EnrolmentPanel({ s, subjectId, onClose }: { s: SetupOverview; subjectId
 
 // ---- Subjects ------------------------------------------------------------------------------------
 
+const SUBJECT_GROUPS = [
+  { value: "COMPULSORY", label: "Compulsory (English, Kiswahili, Maths)" },
+  { value: "SCIENCE", label: "Science" },
+  { value: "HUMANITY", label: "Humanity" },
+  { value: "APPLIED", label: "Applied and technical" },
+  { value: "OTHER", label: "Other" },
+];
+
 function Subjects({ s, reload }: SectionProps) {
   const { msg, run } = useAction(reload);
-  const [f, setF] = useState({ code: "", name: "", departmentId: "", compulsory: false });
+  const [f, setF] = useState({ code: "", name: "", departmentId: "", compulsory: false, group: "OTHER" });
   const [dept, setDept] = useState("");
   const [enrolId, setEnrolId] = useState<string | null>(null);
 
@@ -222,7 +230,7 @@ function Subjects({ s, reload }: SectionProps) {
 
   const add = async (e: FormEvent) => {
     e.preventDefault();
-    if (await run(() => post("/setup/subjects", { code: f.code.trim(), name: f.name.trim(), departmentId: f.departmentId || null, compulsory: f.compulsory }), "Subject added.")) {
+    if (await run(() => post("/setup/subjects", { code: f.code.trim(), name: f.name.trim(), departmentId: f.departmentId || null, compulsory: f.compulsory, group: f.group }), "Subject added.")) {
       setF({ ...f, code: "", name: "" });
     }
   };
@@ -248,6 +256,15 @@ function Subjects({ s, reload }: SectionProps) {
               {s.departments.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Group (decides the KCSE best-seven mean)">
+            <select value={f.group} onChange={(e) => setF({ ...f, group: e.target.value })}>
+              {SUBJECT_GROUPS.map((g) => (
+                <option key={g.value} value={g.value}>
+                  {g.label}
                 </option>
               ))}
             </select>
@@ -278,6 +295,7 @@ function Subjects({ s, reload }: SectionProps) {
                 <th>Code</th>
                 <th>Subject</th>
                 <th>Department</th>
+                {s.school.curriculum === "KCSE_844" && <th>Group</th>}
                 <th>Taken by</th>
                 <th />
               </tr>
@@ -288,6 +306,21 @@ function Subjects({ s, reload }: SectionProps) {
                   <td>{x.code}</td>
                   <td>{x.name}</td>
                   <td>{x.department?.name ?? "–"}</td>
+                  {s.school.curriculum === "KCSE_844" && (
+                    <td>
+                      <select
+                        aria-label={`Group for ${x.name}`}
+                        value={x.group ?? "OTHER"}
+                        onChange={(e) => void run(() => api(`/setup/subjects/${x.id}`, { method: "PATCH", body: JSON.stringify({ group: e.target.value }) }), "Group updated.")}
+                      >
+                        {SUBJECT_GROUPS.map((g) => (
+                          <option key={g.value} value={g.value}>
+                            {g.label}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  )}
                   <td>{x.compulsory ? "Everyone" : "Chosen learners (elective)"}</td>
                   <td>
                     {!x.compulsory && (
@@ -324,7 +357,7 @@ const ROLES = [
 
 function Staff({ s, reload }: SectionProps) {
   const { msg, run } = useAction(reload);
-  const [f, setF] = useState({ firstName: "", lastName: "", email: "", password: "", role: "TEACHER" });
+  const [f, setF] = useState({ firstName: "", lastName: "", email: "", password: "", role: "TEACHER", departmentId: "" });
   const [a, setA] = useState({ teacherId: "", subjectId: "", streamId: "" });
   const [creds, setCreds] = useState<{ email: string; password: string } | null>(null);
   const streams = s.classLevels.flatMap((c) => c.streams.map((x) => ({ id: x.id, label: `${c.name} ${x.name}` })));
@@ -334,7 +367,10 @@ function Staff({ s, reload }: SectionProps) {
     e.preventDefault();
     setCreds(null);
     try {
-      const r = await api<{ temporaryPassword: string }>("/setup/teachers", { method: "POST", body: JSON.stringify({ ...f, email: f.email.trim() }) });
+      const r = await api<{ temporaryPassword: string }>("/setup/teachers", {
+        method: "POST",
+        body: JSON.stringify({ ...f, email: f.email.trim(), departmentId: f.departmentId || null }),
+      });
       setCreds({ email: f.email.trim(), password: r.temporaryPassword });
       setF({ ...f, firstName: "", lastName: "", email: "", password: "" });
       reload();
@@ -397,6 +433,19 @@ function Staff({ s, reload }: SectionProps) {
               ))}
             </select>
           </Field>
+          <Field label="Department (optional)">
+            <select value={f.departmentId} onChange={(e) => setF({ ...f, departmentId: e.target.value })}>
+              <option value="">None</option>
+              {s.departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {f.role === "HOD" && !f.departmentId && (
+            <p className="muted small">A head of department only sees their own department's subjects once a department is chosen. Until then they see every subject.</p>
+          )}
           <button>Create account</button>
         </form>
         <form className="panel" onSubmit={assign}>
@@ -439,6 +488,7 @@ function Staff({ s, reload }: SectionProps) {
             <tr>
               <th>Name</th>
               <th>Role</th>
+              <th>Department</th>
               <th>Teaching</th>
               <th />
             </tr>
@@ -451,6 +501,23 @@ function Staff({ s, reload }: SectionProps) {
                   <div className="muted small">{m.email}</div>
                 </td>
                 <td>{ROLES.find((r) => r.value === m.role)?.label ?? m.role}</td>
+                <td>
+                  <select
+                    aria-label={`Department for ${m.firstName} ${m.lastName}`}
+                    value={m.departmentId ?? ""}
+                    onChange={(e) =>
+                      void run(() => api(`/setup/teachers/${m.id}`, { method: "PATCH", body: JSON.stringify({ departmentId: e.target.value || null }) }), "Department updated.")
+                    }
+                  >
+                    <option value="">None</option>
+                    {s.departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                  {m.role === "HOD" && !m.departmentId && <div className="muted small">Sees all subjects until set</div>}
+                </td>
                 <td>
                   {m.assignments.length === 0 ? (
                     "–"

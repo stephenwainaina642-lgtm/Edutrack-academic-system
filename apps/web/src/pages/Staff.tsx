@@ -194,6 +194,7 @@ export function Staff() {
             <tr>
               <th>Name</th>
               <th>Role</th>
+              <th>Department</th>
               <th className="num">Classes taught</th>
               <th>Status</th>
             </tr>
@@ -206,6 +207,7 @@ export function Staff() {
                   <div className="muted small">{s.email}</div>
                 </td>
                 <td>{roleLabel(s.role as Role)}</td>
+                <td>{s.department?.name ?? "–"}</td>
                 <td className="num">{s.assignments.length}</td>
                 <td>
                   <span className={s.active ? "badge" : "badge warn"}>{s.active ? "Active" : "Deactivated"}</span>
@@ -215,7 +217,7 @@ export function Staff() {
           </tbody>
         </table>
       </div>
-      <p className="small muted">To deactivate someone or reset a password, use Setup, Staff.</p>
+      <p className="small muted">To deactivate someone, reset a password or set a department, use Setup, Staff and teaching.</p>
     </>
   );
 }

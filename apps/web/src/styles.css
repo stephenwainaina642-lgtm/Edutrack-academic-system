@@ -327,3 +327,6 @@ a.button:hover { background: var(--brand-soft); }
 .dash-track { height: 10px; width: 100%; background: var(--line-2); border-radius: 5px; overflow: hidden; }
 .dash-fill { height: 100%; border-radius: 5px; background: #8793ab; }
 .dash-fill.accent { background: var(--brand); }
+
+/* KCSE: subjects outside the best seven are shown faded */
+.not-counted { opacity: 0.5; }

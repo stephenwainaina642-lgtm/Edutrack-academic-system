@@ -67,11 +67,27 @@ Each role opens on a dashboard built from live data, and sees only figures it is
 | --- | --- |
 | Administrator, principal, deputy | School totals, latest mean and pass rate, learners needing support, marking progress, exam workflow, class, learning-area and gender comparison, grade spread, trend over recent exams, reports to review |
 | Director of studies, exam officer | The same performance and marking views; the director also reviews reports |
-| Head of department | Performance and marking for the subjects in their department only |
+| Head of department | Performance and marking for the subjects in their department only. Set the department under Setup, Staff and teaching; until it is set they see every subject |
 | Teacher | What they still have to enter, and results for their own classes and subjects |
 | Registrar | Learners by class and gender, records missing a guardian phone, UPI or date of birth, recent admissions |
 
 Exams with the same name in the same term (one per class) count as one sitting. Pass mark and support threshold come from the School profile. A learner with no mark is left out of averages, never counted as zero.
+
+## KCSE mean grade (Form 1 to Form 4)
+
+A school on the KCSE 12-point scale gets its mean grade the way KNEC works it out, from the **best seven subjects**:
+
+- English, Kiswahili and Mathematics
+- the best two sciences (Biology, Physics, Chemistry)
+- the best humanity (History, Geography, CRE, IRE)
+- the best of the subjects left over, from any group
+
+Mean points are the total of those seven divided by seven, rounded to the nearest whole point for the grade (11.5 to 12 is an A, 10.5 up to 11.5 an A-, and so on). Learners are ranked on mean points, and on mean score only to break a tie.
+
+- Each subject has a group (compulsory, science, humanity, applied or other), set under Setup, Subjects. New schools get the KCSE groups automatically. A school created earlier should press Apply defaults on the School profile page, which fills in groups that are still unset; until then, results show a warning instead of a misleading grade.
+- A subject that is absent, exempt or missing is never counted as zero. If fewer than seven subjects can be counted, the mean is taken over the ones that can, and the grade shows a * so it is not mistaken for a full result.
+- Results, term reports, report cards, the academic record and the CSV exports all use the rule. Subjects outside the best seven are shown faded, and report cards mark the counted ones with a *.
+- Scales set to count all subjects (CBC/CBE, or a school's own scale) are unchanged.
 
 ## Exams for different classes
 
@@ -182,7 +198,7 @@ Menus show only what a role can use, and the server enforces the same rules.
 ## Roadmap
 
 1. Delivery receipts for SMS and a guardian opt-out list
-2. KCSE mean grade rules (best seven, subject groups) and the Form 3 and 4 report card
+2. Form 3 and 4 report card layout with class teacher and principal remarks
 3. Notifications screen
 4. Optional AI-assisted insights, read-only over authorised data and never changing marks
 5. Self-service school sign-up, billing and plans

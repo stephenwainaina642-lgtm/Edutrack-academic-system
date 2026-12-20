@@ -71,6 +71,8 @@ export interface Staff {
   lastName: string;
   role: string;
   active: boolean;
+  departmentId?: string | null;
+  department?: { id: string; name: string } | null;
   assignments: Assignment[];
 }
 export interface SetupOverview {
@@ -111,6 +113,8 @@ export interface SubjectCell {
   points: number | null;
   descriptor: string | null;
   rank: number | null;
+  /** KCSE: true when this subject is one of the best seven that make up the mean grade. */
+  counted?: boolean;
 }
 export interface StudentResult {
   studentId: string;
@@ -124,6 +128,8 @@ export interface StudentResult {
   meanDescriptor: string | null;
   meanPoints?: number | null;
   totalPoints: number;
+  /** KCSE: how many subjects counted, and whether all seven places were filled. */
+  bestSeven?: { count: number; complete: boolean } | null;
   rank: number | null;
 }
 export interface Summary {
@@ -143,6 +149,10 @@ export interface ResultsResponse {
     curriculum: Curriculum;
     rankingPolicy: RankingPolicy;
     scaleName: string;
+    /** BEST_SEVEN for KCSE: the mean grade comes from the best seven subjects, in points. */
+    meanRule?: "BEST_SEVEN" | "ALL";
+    /** True when the KCSE rule applies but no subject is in the compulsory group. */
+    groupsMissing?: boolean;
   };
   subjects: { examSubjectId: string; subject: string; code: string; maxMarks: number }[];
   summary: Summary;
@@ -246,11 +256,14 @@ export interface StudentRecord {
       grade: string | null;
       points: number | null;
       descriptor: string | null;
+      counted?: boolean;
     }[];
     meanPercent: number | null;
     meanGrade: string | null;
     meanDescriptor: string | null;
+    meanPoints?: number | null;
     totalPoints: number;
+    bestSeven?: { count: number; complete: boolean } | null;
   }[];
 }
 
@@ -263,6 +276,7 @@ export interface TermSubjectCell {
   descriptor: string | null;
   rank: number | null;
   byExam: (number | null)[];
+  counted?: boolean;
 }
 export interface TermStudentResult {
   studentId: string;
@@ -274,7 +288,9 @@ export interface TermStudentResult {
   meanPercent: number | null;
   meanGrade: string | null;
   meanDescriptor: string | null;
+  meanPoints?: number | null;
   totalPoints: number;
+  bestSeven?: { count: number; complete: boolean } | null;
   rank: number | null;
 }
 export interface TermReportResponse {
@@ -283,6 +299,8 @@ export interface TermReportResponse {
   curriculum: Curriculum;
   rankingPolicy: RankingPolicy;
   scaleName: string;
+  meanRule?: "BEST_SEVEN" | "ALL";
+  groupsMissing?: boolean;
   exams: { id: string; name: string; weight: number; sharePercent: number }[];
   subjects: { code: string; subject: string }[];
   summary: { count: number; mean: number | null; highest: number | null; lowest: number | null; passRate: number | null };

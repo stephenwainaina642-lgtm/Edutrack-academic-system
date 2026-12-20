@@ -2,12 +2,16 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { enrolKey, enrolledSet } from "./enrolment.js";
 import {
+  bestSeven,
   gradeFor,
+  gradeFromMeanPoints,
+  kcseRankValue,
   rank,
   scoreStudentExam,
   roundValue,
   subjectResult,
   summarise,
+  usesBestSeven,
   weightedAverage,
   weightedMeanPercent,
   type Boundary,
@@ -66,6 +70,8 @@ export interface SubjectCell {
   points: number | null;
   descriptor: string | null;
   rank: number | null;
+  /** True when this subject counts towards the mean (always for most scales; best seven for KCSE). */
+  counted?: boolean;
 }
 
 export interface StudentResult {
@@ -81,6 +87,8 @@ export interface StudentResult {
   /** Points of the overall level (8 for EE1 on the eight-level scale). */
   meanPoints: number | null;
   totalPoints: number;
+  /** KCSE only: how many subjects counted and whether all seven places were filled. */
+  bestSeven?: { count: number; complete: boolean } | null;
   rank: number | null;
 }
 
@@ -112,6 +120,10 @@ export async function computeExamResults(schoolId: string, examId: string, scope
     exam.subjects.map((es) => es.subjectId),
   );
 
+  const kcse = usesBestSeven(scale);
+  // What each learner is ranked on: mean points under the KCSE rule, mean percent otherwise.
+  const rankValue = new Map<string, number | null>();
+
   const rows: StudentResult[] = students.map((st) => {
     const inputs: MarkInput[] = [];
     const cells: SubjectCell[] = [];
@@ -142,7 +154,33 @@ export async function computeExamResults(schoolId: string, examId: string, scope
     }
     const meanRaw = weightedMeanPercent(inputs);
     const mean = meanRaw === null ? null : roundValue(meanRaw, scale.decimals, scale.rounding);
+
+    if (kcse) {
+      const bs = bestSeven(cells.map((c, i) => ({ group: exam.subjects[i].subject.group, points: c.points, percent: c.percent })));
+      const chosen = new Set(bs.selected);
+      cells.forEach((c, i) => (c.counted = chosen.has(i)));
+      const gradeBoundary = bs.meanPoints === null ? null : gradeFromMeanPoints(bs.meanPoints, boundaries);
+      rankValue.set(st.id, kcseRankValue(bs.meanPoints, mean));
+      return {
+        studentId: st.id,
+        admissionNumber: st.admissionNumber,
+        name: `${st.firstName} ${st.lastName}`,
+        gender: st.gender,
+        stream: `${st.stream.classLevel.name} ${st.stream.name}`,
+        subjects: cells,
+        meanPercent: mean,
+        meanGrade: gradeBoundary?.grade ?? null,
+        meanDescriptor: gradeBoundary?.descriptor ?? null,
+        meanPoints: bs.meanPoints === null ? null : Math.round(bs.meanPoints * 100) / 100,
+        totalPoints: bs.totalPoints,
+        bestSeven: { count: bs.count, complete: bs.complete },
+        rank: null,
+      };
+    }
+
+    cells.forEach((c) => (c.counted = c.points !== null));
     const meanBoundary = mean === null ? null : gradeFor(mean, boundaries);
+    rankValue.set(st.id, mean);
     return {
       studentId: st.id,
       admissionNumber: st.admissionNumber,
@@ -155,13 +193,14 @@ export async function computeExamResults(schoolId: string, examId: string, scope
       meanDescriptor: meanBoundary?.descriptor ?? null,
       meanPoints: meanBoundary?.points ?? null,
       totalPoints: cells.reduce((a, c) => a + (c.points ?? 0), 0),
+      bestSeven: null,
       rank: null,
     };
   });
 
   // Overall and per-subject positions, following the scale's ranking policy.
   const overall = rank(
-    rows.map((r) => ({ id: r.studentId, value: r.meanPercent })),
+    rows.map((r) => ({ id: r.studentId, value: rankValue.get(r.studentId) ?? null })),
     scale.rankingPolicy,
   );
   rows.forEach((r) => (r.rank = overall.get(r.studentId) ?? null));
@@ -186,6 +225,9 @@ export async function computeExamResults(schoolId: string, examId: string, scope
       curriculum: scale.curriculum,
       rankingPolicy: scale.rankingPolicy,
       scaleName: scale.name,
+      meanRule: kcse ? ("BEST_SEVEN" as const) : ("ALL" as const),
+      // The best-seven rule needs subject groups. With none marked compulsory the groups were never set.
+      groupsMissing: kcse && !exam.subjects.some((es) => es.subject.group === "COMPULSORY"),
       scale: [...boundaries]
         .sort((a, b) => b.minPercent - a.minPercent)
         .map((b, i, all) => ({
@@ -200,6 +242,7 @@ export async function computeExamResults(schoolId: string, examId: string, scope
       examSubjectId: es.id,
       subject: es.subject.name,
       code: es.subject.code,
+      group: es.subject.group,
       maxMarks: es.maxMarks,
     })),
     summary: summarise(
@@ -307,13 +350,14 @@ export async function computeStudentRecord(schoolId: string, studentId: string) 
           .map((m) => ({
             subject: m.examSubject.subject.name,
             code: m.examSubject.subject.code,
+            group: m.examSubject.subject.group,
             score: m.score,
             status: m.status,
             maxMarks: m.examSubject.maxMarks,
             weight: m.examSubject.weight,
           }))
           .sort((a, b) => a.code.localeCompare(b.code)),
-        { boundaries: scale.boundaries, decimals: scale.decimals, rounding: scale.rounding },
+        { boundaries: scale.boundaries, decimals: scale.decimals, rounding: scale.rounding, bestSeven: usesBestSeven(scale) },
       );
       return {
         sortKey: [exam.term.academicYear.startDate.getTime(), exam.term.startDate.getTime(), exam.createdAt.getTime()],
@@ -332,11 +376,14 @@ export async function computeStudentRecord(schoolId: string, studentId: string) 
           grade: s.grade,
           points: s.points,
           descriptor: s.descriptor,
+          counted: s.counted,
         })),
         meanPercent: scored.meanPercent,
         meanGrade: scored.meanGrade,
         meanDescriptor: scored.meanDescriptor,
+        meanPoints: scored.meanPoints,
         totalPoints: scored.totalPoints,
+        bestSeven: scored.bestSeven,
       };
     })
     .sort((a, b) => a.sortKey[0] - b.sortKey[0] || a.sortKey[1] - b.sortKey[1] || a.sortKey[2] - b.sortKey[2])
@@ -370,6 +417,8 @@ export interface TermSubjectCell {
   rank: number | null;
   /** The learner's percent in each chosen exam, in the same order as `exams`. null = no mark counted. */
   byExam: (number | null)[];
+  /** True when this subject counts towards the term mean (best seven for KCSE). */
+  counted?: boolean;
 }
 
 export type TermResult =
@@ -442,6 +491,10 @@ function buildTermData(
   const subjects = new Map<string, string>();
   for (const p of parts) for (const s of p.data.subjects) if (!subjects.has(s.code)) subjects.set(s.code, s.subject);
   const codes = [...subjects.keys()].sort();
+  const groupOf = new Map<string, string>();
+  for (const p of parts) for (const s of p.data.subjects) if (!groupOf.has(s.code)) groupOf.set(s.code, s.group);
+  const kcse = usesBestSeven(scale);
+  const rankValue = new Map<string, number | null>();
 
   // Learners across all chosen exams (a learner may be missing from an exam's list only if inactive then).
   const learners = new Map<string, StudentResult>();
@@ -467,23 +520,53 @@ function buildTermData(
     });
     const meanRaw = weightedAverage(examResults.map((er, i) => ({ value: er?.meanPercent ?? null, weight: parts[i].weight })));
     const meanPercent = meanRaw === null ? null : roundValue(meanRaw, scale.decimals, scale.rounding);
+    const examMeans = examResults.map((er) => er?.meanPercent ?? null);
+
+    if (kcse) {
+      // The term grade follows the same rule as a single exam: best seven subjects, in points.
+      const bs = bestSeven(cells.map((c) => ({ group: groupOf.get(c.code) ?? "OTHER", points: c.points, percent: c.percent })));
+      const chosen = new Set(bs.selected);
+      cells.forEach((c, i) => (c.counted = chosen.has(i)));
+      const gb = bs.meanPoints === null ? null : gradeFromMeanPoints(bs.meanPoints, boundaries);
+      rankValue.set(base.studentId, kcseRankValue(bs.meanPoints, meanPercent));
+      return {
+        studentId: base.studentId,
+        admissionNumber: base.admissionNumber,
+        name: base.name,
+        stream: base.stream,
+        subjects: cells,
+        examMeans,
+        meanPercent,
+        meanGrade: gb?.grade ?? null,
+        meanDescriptor: gb?.descriptor ?? null,
+        meanPoints: bs.meanPoints === null ? null : Math.round(bs.meanPoints * 100) / 100,
+        totalPoints: bs.totalPoints,
+        bestSeven: { count: bs.count, complete: bs.complete } as { count: number; complete: boolean } | null,
+        rank: null as number | null,
+      };
+    }
+
     const mb = meanPercent === null ? null : gradeFor(meanPercent, boundaries);
+    cells.forEach((c) => (c.counted = c.points !== null));
+    rankValue.set(base.studentId, meanPercent);
     return {
       studentId: base.studentId,
       admissionNumber: base.admissionNumber,
       name: base.name,
       stream: base.stream,
       subjects: cells,
-      examMeans: examResults.map((er) => er?.meanPercent ?? null),
+      examMeans,
       meanPercent,
       meanGrade: mb?.grade ?? null,
       meanDescriptor: mb?.descriptor ?? null,
+      meanPoints: (mb?.points ?? null) as number | null,
       totalPoints: cells.reduce((a, c) => a + (c.points ?? 0), 0),
+      bestSeven: null as { count: number; complete: boolean } | null,
       rank: null as number | null,
     };
   });
 
-  const overall = rank(rows.map((r) => ({ id: r.studentId, value: r.meanPercent })), scale.rankingPolicy);
+  const overall = rank(rows.map((r) => ({ id: r.studentId, value: rankValue.get(r.studentId) ?? null })), scale.rankingPolicy);
   rows.forEach((r) => (r.rank = overall.get(r.studentId) ?? null));
   codes.forEach((_, idx) => {
     const ranks = rank(rows.map((r) => ({ id: r.studentId, value: r.subjects[idx].percent })), scale.rankingPolicy);
@@ -497,6 +580,8 @@ function buildTermData(
     curriculum: scale.curriculum,
     rankingPolicy: scale.rankingPolicy,
     scaleName: scale.name,
+    meanRule: kcse ? ("BEST_SEVEN" as const) : ("ALL" as const),
+    groupsMissing: kcse && parts.some((p) => p.data.exam.groupsMissing),
     exams: parts.map((p) => ({
       id: p.exam.id,
       name: p.exam.name,

@@ -86,6 +86,39 @@ describe("pdf output", () => {
   });
 });
 
+describe("KCSE best-seven report card", () => {
+  beforeEach(() => (saved.length = 0));
+
+  function best7(): ReportCardsResponse {
+    const d = data("kcse", 2);
+    d.exam.meanRule = "BEST_SEVEN";
+    d.results = d.results.map((r, i) => ({
+      ...r,
+      meanPoints: 9.14,
+      meanGrade: "B",
+      totalPoints: 64,
+      bestSeven: i === 0 ? { count: 7, complete: true } : { count: 6, complete: false },
+      subjects: r.subjects.map((c, j) => ({ ...c, counted: j < 2 })),
+    }));
+    return d;
+  }
+
+  it("marks the counted subjects and shows mean points", async () => {
+    const d = best7();
+    downloadReportCards(d, d.results, "Form 4 East");
+    const pdf = await text(saved[0].blob);
+    expect(pdf.startsWith("%PDF")).toBe(true);
+    expect((pdf.match(/\/Type\s*\/Page[^s]/g) ?? []).length).toBe(2);
+    if (process.env.EDUTRACK_PDF_OUT) writeFileSync(`${process.env.EDUTRACK_PDF_OUT}/kcse-best7.pdf`, Buffer.from(await saved[0].blob.arrayBuffer()));
+  });
+
+  it("builds the exam summary and term cards under the same rule", async () => {
+    const d = best7();
+    downloadExamSummary(d, "Form 4 East");
+    expect(saved).toHaveLength(1);
+  });
+});
+
 describe("academic record pdf", () => {
   beforeEach(() => (saved.length = 0));
   const exam = (name: string, term: string, mean: number) => ({

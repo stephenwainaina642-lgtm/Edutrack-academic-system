@@ -92,7 +92,7 @@ export function TermReports() {
       ...data.subjects.map((s) => `${s.subject} %`),
       "Term mean",
       cbc ? "Level" : "Grade",
-      ...(cbc ? [] : ["Points"]),
+      ...(cbc ? [] : data.meanRule === "BEST_SEVEN" ? ["Mean points", "Total points (best 7)"] : ["Points"]),
     ];
     const rows = data.results.map((r) => [
       ...(ranked ? [r.rank] : []),
@@ -103,7 +103,7 @@ export function TermReports() {
       ...data.subjects.map((s) => r.subjects.find((c) => c.code === s.code)?.percent ?? ""),
       r.meanPercent,
       r.meanGrade,
-      ...(cbc ? [] : [r.totalPoints]),
+      ...(cbc ? [] : data.meanRule === "BEST_SEVEN" ? [r.meanPoints ?? "", r.totalPoints] : [r.totalPoints]),
     ]);
     downloadCsv(`${safeFilename(`term report ${data.term.name} ${data.term.year} ${label}`)}.csv`, toCsv([head, ...rows]));
   }
@@ -226,7 +226,8 @@ export function TermReports() {
                     ))}
                     <th className="num">Term mean</th>
                     <th>{cbc ? "Level" : "Grade"}</th>
-                    {!cbc && <th className="num">Pts</th>}
+                    {data.meanRule === "BEST_SEVEN" && <th className="num" title="Mean of the best seven subjects, in points">Mean pts</th>}
+                    {!cbc && <th className="num">{data.meanRule === "BEST_SEVEN" ? "Total" : "Pts"}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -244,13 +245,20 @@ export function TermReports() {
                       {data.subjects.map((s) => {
                         const c = r.subjects.find((x) => x.code === s.code);
                         return (
-                          <td key={s.code} className={`num ${band(c?.percent ?? null)}`}>
+                          <td
+                            key={s.code}
+                            className={`num ${band(c?.percent ?? null)}${data.meanRule === "BEST_SEVEN" && c?.percent != null && c.counted === false ? " not-counted" : ""}`}
+                          >
                             {c?.percent === null || c === undefined ? "–" : `${c.percent}${c.grade ? ` ${c.grade}` : ""}`}
                           </td>
                         );
                       })}
                       <td className="num strong">{fmt(r.meanPercent)}</td>
-                      <td>{r.meanGrade ?? "–"}</td>
+                      <td>
+                        {r.meanGrade ?? "–"}
+                        {r.bestSeven && !r.bestSeven.complete ? <span className="muted"> *</span> : null}
+                      </td>
+                      {data.meanRule === "BEST_SEVEN" && <td className="num">{r.meanPoints ?? "–"}</td>}
                       {!cbc && <td className="num">{r.totalPoints}</td>}
                     </tr>
                   ))}
@@ -259,6 +267,17 @@ export function TermReports() {
             </div>
           )}
           <p className="muted">An exam a learner missed is left out and its weight is shared among the others; it is never counted as zero.</p>
+          {data.groupsMissing && (
+            <Notice kind="error">
+              The term grade could not be worked out properly because the subjects have no groups. Open Setup, Subjects and set each subject's group, or press Apply
+              defaults on the School profile page.
+            </Notice>
+          )}
+          {data.meanRule === "BEST_SEVEN" && (
+            <p className="muted">
+              The term grade comes from the best seven subjects, in points. Faded subjects are not among them. A * means fewer than seven subjects could be counted.
+            </p>
+          )}
         </>
       )}
     </>

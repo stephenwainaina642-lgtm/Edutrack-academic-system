@@ -58,9 +58,11 @@ function drawCard(doc: jsPDF, data: ReportCardsResponse, s: StudentResult) {
     ["Admission no", s.admissionNumber],
     ["Class", s.stream],
   ];
+  const best7 = data.exam.meanRule === "BEST_SEVEN";
   const right: string[][] = [["Mean score", s.meanPercent === null ? "-" : `${s.meanPercent}%`]];
   right.push([cbc ? "Overall level" : "Mean grade", s.meanGrade ?? "-"]);
-  if (!cbc) right.push(["Total points", String(s.totalPoints)]);
+  if (best7) right.push(["Mean points", s.meanPoints === null || s.meanPoints === undefined ? "-" : s.meanPoints.toFixed(2)]);
+  if (!cbc) right.push([best7 ? "Points (best 7)" : "Total points", String(s.totalPoints)]);
   if (ranked) right.push(["Position", s.rank === null ? "-" : `${s.rank} out of ${outOf}`]);
   left.forEach(([k, v], i) => {
     doc.setFont("helvetica", "bold");
@@ -83,9 +85,10 @@ function drawCard(doc: jsPDF, data: ReportCardsResponse, s: StudentResult) {
     const mean = means.get(c.code);
     const cm = mean === null || mean === undefined ? "" : mean.toFixed(1);
     const score = c.status === "PRESENT" ? `${cellText(c, "score")}/${c.maxMarks}` : cellText(c, "score");
+    const name = best7 && c.counted ? `${c.subject} *` : c.subject;
     return cbc
       ? [c.subject, score, cellText(c, "percent"), cellText(c, "grade"), c.descriptor ?? "", cm]
-      : [c.subject, score, cellText(c, "percent"), cellText(c, "grade"), cellText(c, "points"), ...(ranked ? [cellText(c, "rank")] : []), cm];
+      : [name, score, cellText(c, "percent"), cellText(c, "grade"), cellText(c, "points"), ...(ranked ? [cellText(c, "rank")] : []), cm];
   });
 
   autoTable(doc, {
@@ -100,6 +103,20 @@ function drawCard(doc: jsPDF, data: ReportCardsResponse, s: StudentResult) {
   });
 
   let y = lastY(doc) + 8;
+  if (best7) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...GREY);
+    const note = doc.splitTextToSize(
+      s.bestSeven && !s.bestSeven.complete
+        ? `* Counts towards the mean grade, which is worked out from the best seven subjects. Only ${s.bestSeven.count} subjects could be counted for this learner.`
+        : "* Counts towards the mean grade, which is worked out from the best seven subjects.",
+      w - margin * 2,
+    ) as string[];
+    doc.text(note, margin, y - 2);
+    y += note.length * 3.6;
+    doc.setTextColor(30, 36, 48);
+  }
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
   doc.text("Performance summary", margin, y);
@@ -375,9 +392,11 @@ function drawTermCard(doc: jsPDF, data: TermReportResponse, s: TermStudentResult
     ["Admission no", s.admissionNumber],
     ["Class", s.stream],
   ];
+  const best7 = data.meanRule === "BEST_SEVEN";
   const right: string[][] = [["Term mean", s.meanPercent === null ? "-" : `${s.meanPercent}%`]];
   right.push([cbc ? "Overall level" : "Mean grade", s.meanGrade ?? "-"]);
-  if (!cbc) right.push(["Total points", String(s.totalPoints)]);
+  if (best7) right.push(["Mean points", s.meanPoints === null || s.meanPoints === undefined ? "-" : s.meanPoints.toFixed(2)]);
+  if (!cbc) right.push([best7 ? "Points (best 7)" : "Total points", String(s.totalPoints)]);
   if (ranked) right.push(["Position", s.rank === null ? "-" : `${s.rank} out of ${outOf}`]);
   left.forEach(([k, v], i) => {
     doc.setFont("helvetica", "bold");
@@ -396,7 +415,7 @@ function drawTermCard(doc: jsPDF, data: TermReportResponse, s: TermStudentResult
   const head = [[cbc ? "Learning area" : "Subject", ...examHead, "Term %", cbc ? "Level" : "Grade", ...(cbc ? ["Descriptor"] : ["Points"]), ...(ranked ? ["Pos"] : [])]];
   const show = (v: number | null) => (v === null ? "-" : String(v));
   const body = s.subjects.map((c) => [
-    c.subject,
+    best7 && c.counted ? `${c.subject} *` : c.subject,
     ...c.byExam.map(show),
     show(c.percent),
     c.grade ?? "",
@@ -426,6 +445,20 @@ function drawTermCard(doc: jsPDF, data: TermReportResponse, s: TermStudentResult
   });
 
   let y = lastY(doc) + 8;
+  if (best7) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...GREY);
+    const note = doc.splitTextToSize(
+      s.bestSeven && !s.bestSeven.complete
+        ? `* Counts towards the term grade, which is worked out from the best seven subjects. Only ${s.bestSeven.count} subjects could be counted for this learner.`
+        : "* Counts towards the term grade, which is worked out from the best seven subjects.",
+      w - margin * 2,
+    ) as string[];
+    doc.text(note, margin, y - 2);
+    y += note.length * 3.6;
+    doc.setTextColor(30, 36, 48);
+  }
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
   doc.text("Performance summary", margin, y);

@@ -50,6 +50,7 @@ export function Results() {
   const data = results.data;
   const gradeOrder = analysis.data?.gradeOrder ?? [];
   const cbc = data?.exam.curriculum === "CBC_CBE";
+  const best7 = data?.exam.meanRule === "BEST_SEVEN";
   const ranked = data ? data.exam.rankingPolicy !== "NONE" : true;
   const label = streamOptions.find((s) => s.id === streamId)?.label ?? "All classes";
   const canMessage = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER"].includes(user?.role ?? "");
@@ -91,7 +92,7 @@ export function Results() {
 
   function exportCsv() {
     if (!data) return;
-    const head = [...(ranked ? ["Position"] : []), "Admission", "Name", "Class", ...data.subjects.map((s) => `${s.subject} %`), ...data.subjects.map((s) => `${s.subject} grade`), "Mean %", cbc ? "Level" : "Mean grade", ...(cbc ? [] : ["Total points"])];
+    const head = [...(ranked ? ["Position"] : []), "Admission", "Name", "Class", ...data.subjects.map((s) => `${s.subject} %`), ...data.subjects.map((s) => `${s.subject} grade`), "Mean %", cbc ? "Level" : "Mean grade", ...(cbc ? [] : best7 ? ["Mean points", "Total points (best 7)"] : ["Total points"])];
     const rows = data.results.map((r) => [
       ...(ranked ? [r.rank] : []),
       r.admissionNumber,
@@ -101,7 +102,7 @@ export function Results() {
       ...r.subjects.map((c) => c.grade),
       r.meanPercent,
       r.meanGrade,
-      ...(cbc ? [] : [r.totalPoints]),
+      ...(cbc ? [] : best7 ? [r.meanPoints ?? "", r.totalPoints] : [r.totalPoints]),
     ]);
     downloadCsv(`${safeFilename(`results ${data.exam.name} ${label}`)}.csv`, toCsv([head, ...rows]));
   }
@@ -204,7 +205,8 @@ export function Results() {
                       ))}
                       <th className="num">Mean</th>
                       <th>{cbc ? "Level" : "Grade"}</th>
-                      {!cbc && <th className="num">Pts</th>}
+                      {best7 && <th className="num" title="Mean of the best seven subjects, in points">Mean pts</th>}
+                      {!cbc && <th className="num" title={best7 ? "Total points of the best seven subjects" : undefined}>{best7 ? "Total" : "Pts"}</th>}
                       <th />
                     </tr>
                   </thead>
@@ -218,13 +220,23 @@ export function Results() {
                         {r.subjects.map((c) => {
                           const v = cell(c);
                           return (
-                            <td key={c.code} className={`num ${v.cls}`}>
+                            <td
+                              key={c.code}
+                              className={`num ${v.cls}${best7 && c.status === "PRESENT" && c.counted === false ? " not-counted" : ""}`}
+                              title={best7 && c.status === "PRESENT" && c.counted === false ? "Not among the best seven" : undefined}
+                            >
                               {v.text}
                             </td>
                           );
                         })}
                         <td className={`num strong ${band(r.meanPercent)}`}>{r.meanPercent === null ? "–" : r.meanPercent}</td>
-                        <td title={r.meanDescriptor ?? undefined}>{r.meanGrade ?? "–"}</td>
+                        <td title={r.meanDescriptor ?? undefined}>
+                          {r.meanGrade ?? "–"}
+                          {r.bestSeven && !r.bestSeven.complete ? (
+                            <span className="muted" title={`Only ${r.bestSeven.count} subjects could be counted`}> *</span>
+                          ) : null}
+                        </td>
+                        {best7 && <td className="num">{r.meanPoints ?? "–"}</td>}
                         {!cbc && <td className="num">{r.totalPoints}</td>}
                         <td>
                           <button className="link" onClick={() => void oneCard(r)} disabled={busy !== null}>
@@ -237,6 +249,20 @@ export function Results() {
                 </table>
               </div>
             ))}
+
+          {tab === "rankings" && data.exam.groupsMissing && (
+            <Notice kind="error">
+              The mean grade could not be worked out properly because the subjects have no groups. Open Setup, Subjects and set each subject's group (English, Kiswahili
+              and Mathematics are Compulsory), or press Apply defaults on the School profile page.
+            </Notice>
+          )}
+          {tab === "rankings" && best7 && (
+            <p className="muted">
+              The mean grade comes from the best seven subjects: English, Kiswahili and Mathematics, the best two sciences, the best humanity and the best
+              of the rest. Subjects shown faded are not among them. Learners are ranked on mean points, then mean score. A * means fewer than seven
+              subjects could be counted, because of an absent, exempt or missing mark; none of these is counted as zero.
+            </p>
+          )}
 
           {tab === "subjects" && analysis.data && (
             <div className="table-wrap">

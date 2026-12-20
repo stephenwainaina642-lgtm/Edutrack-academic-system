@@ -52,6 +52,8 @@ setupRouter.get(
           lastName: true,
           role: true,
           active: true,
+          departmentId: true,
+          department: { select: { id: true, name: true } },
           assignments: { include: { subject: true, stream: { include: { classLevel: true } } } },
         },
       }),
@@ -127,6 +129,8 @@ const subjectSchema = z.object({
   name: z.string().min(1),
   departmentId: z.string().optional().nullable(),
   compulsory: z.boolean().default(false),
+  // Decides which subjects can make up a KCSE mean grade (best seven).
+  group: z.enum(["COMPULSORY", "SCIENCE", "HUMANITY", "APPLIED", "OTHER"]).optional(),
 });
 
 setupRouter.post(
@@ -191,6 +195,10 @@ setupRouter.post(
     if (await prisma.user.findUnique({ where: { email } })) {
       return res.status(409).json({ error: "A user with that email already exists" });
     }
+    if (data.departmentId) {
+      const dept = await prisma.department.findFirst({ where: { id: data.departmentId, schoolId }, select: { id: true } });
+      if (!dept) return res.status(400).json({ error: "Department not found" });
+    }
     const temporaryPassword = data.password || generateTempPassword();
     const user = await prisma.user.create({
       data: {
@@ -210,22 +218,43 @@ setupRouter.post(
   }),
 );
 
+const staffPatchSchema = z
+  .object({ active: z.boolean().optional(), departmentId: z.string().nullable().optional() })
+  .refine((v) => v.active !== undefined || v.departmentId !== undefined, { message: "Nothing to change" });
+
 setupRouter.patch(
   "/teachers/:id",
   admin,
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
-    const { active } = z.object({ active: z.boolean() }).parse(req.body);
+    const body = staffPatchSchema.parse(req.body);
     const found = await prisma.user.findFirst({ where: { id: req.params.id, schoolId } });
     if (!found) return res.status(404).json({ error: "User not found" });
-    if (found.id === req.user!.id) return res.status(400).json({ error: "You cannot deactivate your own account" });
+    if (body.active === false && found.id === req.user!.id) {
+      return res.status(400).json({ error: "You cannot deactivate your own account" });
+    }
+    const data: { active?: boolean; departmentId?: string | null } = {};
+    if (body.active !== undefined) data.active = body.active;
+    if (body.departmentId !== undefined) {
+      // A department can only be one of this school's own.
+      if (body.departmentId) {
+        const dept = await prisma.department.findFirst({ where: { id: body.departmentId, schoolId }, select: { id: true } });
+        if (!dept) return res.status(400).json({ error: "Department not found" });
+      }
+      data.departmentId = body.departmentId || null;
+    }
     const user = await prisma.user.update({
       where: { id: found.id },
-      data: { active },
-      select: { id: true, active: true },
+      data,
+      select: { id: true, active: true, departmentId: true },
     });
-    await audit({ schoolId, userId: req.user!.id, action: active ? "user.activate" : "user.deactivate", entity: "User", entityId: found.id });
+    if (body.active !== undefined && body.active !== found.active) {
+      await audit({ schoolId, userId: req.user!.id, action: body.active ? "user.activate" : "user.deactivate", entity: "User", entityId: found.id });
+    }
+    if (body.departmentId !== undefined && (body.departmentId || null) !== found.departmentId) {
+      await audit({ schoolId, userId: req.user!.id, action: "user.department", entity: "User", entityId: found.id, metadata: { departmentId: body.departmentId || null } });
+    }
     res.json({ user });
   }),
 );

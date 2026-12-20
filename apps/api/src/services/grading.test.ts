@@ -10,7 +10,11 @@ import {
   summarise,
   validateMark,
   weightedMeanPercent,
- weightedAverage } from "./grading.js";
+ weightedAverage,
+  bestSeven,
+  gradeFromMeanPoints,
+  kcseRankValue,
+} from "./grading.js";
 
 describe("rounding", () => {
   it("rounds half up", () => expect(roundValue(64.5, 0, "HALF_UP")).toBe(65));
@@ -246,5 +250,130 @@ describe("level entry", () => {
     const mins = CBE_8_LEVEL_BOUNDARIES.map((b) => b.minPercent);
     expect([...mins].sort((a, b) => b - a)).toEqual(mins);
     expect(mins.at(-1)).toBe(0);
+  });
+});
+
+describe("KCSE best seven", () => {
+  const pick = (group: string, points: number | null, percent: number | null = null) => ({ group, points, percent });
+
+  // English, Kiswahili, Maths, Bio, Phys, Chem, History, Geography, CRE, Home Science
+  const full = [
+    pick("COMPULSORY", 8), // 0 English
+    pick("COMPULSORY", 9), // 1 Kiswahili
+    pick("COMPULSORY", 10), // 2 Maths
+    pick("SCIENCE", 7), // 3 Biology
+    pick("SCIENCE", 11), // 4 Physics
+    pick("SCIENCE", 10), // 5 Chemistry
+    pick("HUMANITY", 6), // 6 History
+    pick("HUMANITY", 9), // 7 Geography
+    pick("HUMANITY", 12), // 8 CRE
+    pick("APPLIED", 5), // 9 Home Science
+  ];
+
+  it("takes 3 compulsory, best 2 sciences, best humanity and the best of the rest", () => {
+    const r = bestSeven(full);
+    // 8+9+10 + (11+10) + 12 + best remaining (Geography 9) = 69
+    expect(r.selected).toEqual([0, 1, 2, 4, 5, 7, 8]);
+    expect(r.totalPoints).toBe(69);
+    expect(r.count).toBe(7);
+    expect(r.complete).toBe(true);
+    expect(r.meanPoints).toBeCloseTo(69 / 7, 10);
+  });
+
+  it("counts a third science for the last place when it is the best subject left", () => {
+    const subjects = [
+      pick("COMPULSORY", 5),
+      pick("COMPULSORY", 5),
+      pick("COMPULSORY", 5),
+      pick("SCIENCE", 6), // 3
+      pick("SCIENCE", 6), // 4
+      pick("SCIENCE", 11), // 5
+      pick("HUMANITY", 4), // 6
+      pick("APPLIED", 3), // 7
+    ];
+    const r = bestSeven(subjects);
+    // 5+5+5, sciences 11 and 6, humanity 4, then the other science 6; Applied (3) is left out
+    expect(r.selected).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(r.totalPoints).toBe(15 + 11 + 6 + 4 + 6);
+  });
+
+  it("never counts missing, absent or exempt subjects, and never treats them as zero", () => {
+    const subjects = full.map((s, i) => (i === 8 ? pick("HUMANITY", null) : s)); // CRE absent
+    const r = bestSeven(subjects);
+    expect(r.selected).not.toContain(8);
+    // the humanity place goes to Geography (9); the last place goes to Biology (7), ahead of History (6)
+    expect(r.selected).toEqual([0, 1, 2, 3, 4, 5, 7]);
+    expect(r.totalPoints).toBe(8 + 9 + 10 + 7 + 11 + 10 + 9);
+  });
+
+  it("marks the result incomplete when fewer than seven subjects can be counted", () => {
+    const r = bestSeven([pick("COMPULSORY", 6), pick("COMPULSORY", 8), pick("COMPULSORY", 7), pick("SCIENCE", 5)]);
+    expect(r.count).toBe(4);
+    expect(r.complete).toBe(false);
+    expect(r.meanPoints).toBeCloseTo(26 / 4, 10);
+  });
+
+  it("returns no mean when nothing is scored", () => {
+    const r = bestSeven([pick("COMPULSORY", null), pick("SCIENCE", null)]);
+    expect(r.count).toBe(0);
+    expect(r.meanPoints).toBeNull();
+    expect(r.totalPoints).toBe(0);
+  });
+
+  it("breaks equal points by percent, so the choice does not depend on input order", () => {
+    const base = [
+      pick("COMPULSORY", 5),
+      pick("COMPULSORY", 5),
+      pick("COMPULSORY", 5),
+      pick("SCIENCE", 6),
+      pick("SCIENCE", 6),
+      pick("HUMANITY", 6),
+    ];
+    const lowerPercent = pick("APPLIED", 4, 51);
+    const higherPercent = pick("OTHER", 4, 58);
+    const r = bestSeven([...base, lowerPercent, higherPercent]);
+    expect(r.selected).toEqual([0, 1, 2, 3, 4, 5, 7]); // the 58% subject, not the 51% one
+    const flipped = bestSeven([...base, higherPercent, lowerPercent]);
+    expect(flipped.selected).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+
+  it("gives the same answer whatever order the subjects arrive in", () => {
+    const shuffled = [...full].reverse();
+    expect(bestSeven(shuffled).totalPoints).toBe(bestSeven(full).totalPoints);
+  });
+});
+
+describe("gradeFromMeanPoints", () => {
+  const scale = KCSE_DEFAULT_BOUNDARIES;
+  it.each([
+    [12, "A"],
+    [11.5, "A"],
+    [11.49, "A-"],
+    [10.5, "A-"],
+    [9.99, "B+"],
+    [6, "C"],
+    [5.5, "C"],
+    [5.49, "C-"],
+    [1.5, "D-"],
+    [1.49, "E"],
+    [0.2, "E"],
+  ])("a mean of %s points is %s", (mean, grade) => {
+    expect(gradeFromMeanPoints(mean, scale)?.grade).toBe(grade);
+  });
+
+  it("returns null for a scale without points", () => {
+    expect(gradeFromMeanPoints(7, [{ grade: "EE", minPercent: 70 }])).toBeNull();
+  });
+});
+
+describe("kcseRankValue", () => {
+  it("orders by mean points first and percent only on a tie", () => {
+    const higherPointsLowerPercent = kcseRankValue(8, 50)!;
+    const lowerPointsHigherPercent = kcseRankValue(7.857, 99)!;
+    expect(higherPointsLowerPercent).toBeGreaterThan(lowerPointsHigherPercent);
+    expect(kcseRankValue(6, 70)!).toBeGreaterThan(kcseRankValue(6, 60)!);
+  });
+  it("is null with no mean", () => {
+    expect(kcseRankValue(null, 50)).toBeNull();
   });
 });

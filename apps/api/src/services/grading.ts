@@ -281,33 +281,64 @@ export interface ScaleConfig {
   boundaries: Boundary[];
   decimals: number;
   rounding: RoundingMode;
+  /** KCSE rule: the mean grade comes from the best seven subjects, in points. */
+  bestSeven?: boolean;
 }
 
 export interface ExamMarkInput extends MarkInput {
   subject: string;
   code: string;
+  /** Subject group (COMPULSORY, SCIENCE, ...). Only needed for the best-seven rule. */
+  group?: string;
+}
+
+/** True for a scale that grades the mean in points from the best seven subjects (KCSE). */
+export function usesBestSeven(scale: { meanMethod?: string | null; subjectRule?: string | null }): boolean {
+  return scale.meanMethod === "POINTS" && scale.subjectRule === "BEST_SEVEN";
 }
 
 export interface LearnerExamScore {
-  subjects: (ExamMarkInput & SubjectResult)[];
+  subjects: (ExamMarkInput & SubjectResult & { counted: boolean })[];
   meanPercent: number | null;
   meanGrade: string | null;
   meanDescriptor: string | null;
+  /** Mean in points (best-seven rule only), to two decimals. */
+  meanPoints: number | null;
   totalPoints: number;
+  /** Best-seven rule only: how many subjects counted, and whether all seven places were filled. */
+  bestSeven: { count: number; complete: boolean } | null;
 }
 
 /** Grades each subject for one learner and works out their mean, mean grade and total points. */
 export function scoreStudentExam(marks: ExamMarkInput[], scale: ScaleConfig): LearnerExamScore {
-  const subjects = marks.map((m) => ({ ...m, ...subjectResult(m, scale.boundaries, scale.decimals, scale.rounding) }));
+  const graded = marks.map((m) => ({ ...m, ...subjectResult(m, scale.boundaries, scale.decimals, scale.rounding) }));
   const raw = weightedMeanPercent(marks);
   const meanPercent = raw === null ? null : roundValue(raw, scale.decimals, scale.rounding);
+
+  if (scale.bestSeven) {
+    const bs = bestSeven(graded.map((s) => ({ group: s.group ?? "OTHER", points: s.points, percent: s.percent })));
+    const chosen = new Set(bs.selected);
+    const boundary = bs.meanPoints === null ? null : gradeFromMeanPoints(bs.meanPoints, scale.boundaries);
+    return {
+      subjects: graded.map((s, i) => ({ ...s, counted: chosen.has(i) })),
+      meanPercent,
+      meanGrade: boundary?.grade ?? null,
+      meanDescriptor: boundary?.descriptor ?? null,
+      meanPoints: bs.meanPoints === null ? null : Math.round(bs.meanPoints * 100) / 100,
+      totalPoints: bs.totalPoints,
+      bestSeven: { count: bs.count, complete: bs.complete },
+    };
+  }
+
   const boundary = meanPercent === null ? null : gradeFor(meanPercent, scale.boundaries);
   return {
-    subjects,
+    subjects: graded.map((s) => ({ ...s, counted: s.points !== null })),
     meanPercent,
     meanGrade: boundary?.grade ?? null,
     meanDescriptor: boundary?.descriptor ?? null,
-    totalPoints: subjects.reduce((a, s) => a + (s.points ?? 0), 0),
+    meanPoints: boundary?.points ?? null,
+    totalPoints: graded.reduce((a, s) => a + (s.points ?? 0), 0),
+    bestSeven: null,
   };
 }
 
@@ -370,4 +401,89 @@ export function levelScore(boundaries: Boundary[], grade: string, maxMarks: numb
   const pct = representativePercent(boundaries, grade);
   if (pct === null) return null;
   return round2((pct * maxMarks) / 100);
+}
+
+// ---- KCSE: best-seven mean grade ----------------------------------------------------------------
+//
+// A KCSE candidate's mean grade comes from seven subjects: English, Kiswahili and Mathematics,
+// the best two sciences, the best humanity, and the best of whatever is left. Subjects the learner
+// has no points for (absent, exempt, missing) are never counted, and are never treated as zero.
+
+export interface BestSevenInput {
+  /** COMPULSORY, SCIENCE, HUMANITY, APPLIED or OTHER. */
+  group: string;
+  points: number | null;
+  percent: number | null;
+}
+
+export interface BestSevenResult {
+  /** Positions in the input list of the subjects that count, in input order. */
+  selected: number[];
+  count: number;
+  totalPoints: number;
+  /** Unrounded: total points divided by the number of subjects counted. null when none count. */
+  meanPoints: number | null;
+  /** True only when all seven places could be filled. */
+  complete: boolean;
+}
+
+const SEVEN = { COMPULSORY: 3, SCIENCE: 2, HUMANITY: 1 } as const;
+
+export function bestSeven(subjects: BestSevenInput[]): BestSevenResult {
+  const scored = subjects
+    .map((s, i) => ({ ...s, i }))
+    .filter((s) => s.points !== null)
+    .sort((a, b) => (b.points as number) - (a.points as number) || (b.percent ?? -1) - (a.percent ?? -1) || a.i - b.i);
+
+  const taken = new Set<number>();
+  const take = (group: string, n: number) => {
+    let got = 0;
+    for (const s of scored) {
+      if (got >= n) break;
+      if (s.group !== group || taken.has(s.i)) continue;
+      taken.add(s.i);
+      got++;
+    }
+  };
+  take("COMPULSORY", SEVEN.COMPULSORY);
+  take("SCIENCE", SEVEN.SCIENCE);
+  take("HUMANITY", SEVEN.HUMANITY);
+  // The seventh place goes to the best subject not already counted, from any group.
+  const next = scored.find((s) => !taken.has(s.i));
+  if (next) taken.add(next.i);
+
+  const selected = [...taken].sort((a, b) => a - b);
+  const totalPoints = selected.reduce((a, i) => a + (subjects[i].points as number), 0);
+  return {
+    selected,
+    count: selected.length,
+    totalPoints,
+    meanPoints: selected.length === 0 ? null : totalPoints / selected.length,
+    complete: selected.length === 7,
+  };
+}
+
+/**
+ * Maps a mean in points to a grade: the mean is rounded to the nearest whole point
+ * (11.5 to 12 is an A, 10.5 up to 11.5 an A-, and so on) and looked up on the scale.
+ */
+export function gradeFromMeanPoints(meanPoints: number, boundaries: Boundary[]): Boundary | null {
+  const withPoints = boundaries.filter((b) => b.points !== null && b.points !== undefined);
+  if (withPoints.length === 0) return null;
+  const pts = withPoints.map((b) => b.points as number);
+  const rounded = Math.min(Math.max(Math.floor(meanPoints + 0.5 + 1e-9), Math.min(...pts)), Math.max(...pts));
+  const exact = withPoints.find((b) => b.points === rounded);
+  if (exact) return exact;
+  // A scale with gaps in its points: use the closest grade at or below.
+  return [...withPoints].sort((a, b) => (b.points as number) - (a.points as number)).find((b) => (b.points as number) <= rounded) ?? null;
+}
+
+/**
+ * One number that orders learners on the KCSE rule: mean points first, mean percent only to
+ * break a tie. The percent part stays below 0.01, smaller than any gap between two different
+ * means made from up to seven subjects (at least 1/49).
+ */
+export function kcseRankValue(meanPoints: number | null, meanPercent: number | null): number | null {
+  if (meanPoints === null) return null;
+  return meanPoints + (meanPercent ?? 0) / 10000;
 }
