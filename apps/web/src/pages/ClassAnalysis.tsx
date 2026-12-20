@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { examLabel } from "../lib/examLabel";
 import { ClassPicker, classParams, useClassOptions } from "../components/ClassPicker";
 import { Empty, Field, Notice, Tile, fmt } from "../components/ui";
-import { downloadCsv, safeFilename } from "../lib/download";
+import { downloadCsv, downloadXlsx, safeFilename } from "../lib/download";
 import { errorMessage, useExams, useFetch } from "../lib/hooks";
 import type { ClassAnalysisResponse } from "../lib/types";
 
@@ -60,6 +60,12 @@ export function ClassAnalysis() {
     downloadCsv(`${safeFilename(`${label} analysis ${data.exam.name}`)}.csv`, classAnalysisCsv(data));
   }
 
+  async function excel() {
+    if (!data) return;
+    const { classAnalysisWorkbook } = await import("../lib/analysisXlsx");
+    downloadXlsx(`${safeFilename(`${label} analysis ${data.exam.name}`)}.xlsx`, classAnalysisWorkbook(data));
+  }
+
   if (exams.loading || classesLoading) return <p className="muted">Loading...</p>;
   if (available.length === 0) {
     return (
@@ -108,6 +114,9 @@ export function ClassAnalysis() {
               {a.withoutResult > 0 ? ` · ${a.withoutResult} learner(s) have no result yet` : ""}
             </span>
             <div className="row">
+              <button className="ghost" onClick={excel}>
+                Export Excel
+              </button>
               <button className="ghost" onClick={csv}>
                 Export CSV
               </button>

@@ -128,6 +128,10 @@ export function Exams() {
   const [picked, setPicked] = useState<Record<string, Pick>>({});
   const [levelIds, setLevelIds] = useState<Set<string>>(new Set());
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  // List filters: "" means all.
+  const [fClass, setFClass] = useState("");
+  const [fTerm, setFTerm] = useState("");
+  const [fStatus, setFStatus] = useState("");
 
   const s = setup.data;
   const terms = (s?.academicYears ?? []).flatMap((y) => y.terms.map((t) => ({ id: t.id, label: `${t.name} ${y.name}` })));
@@ -136,6 +140,19 @@ export function Exams() {
   // With classes chosen, only learning areas that at least one of them offers can be picked.
   const subjectChoices = (s?.subjects ?? []).filter(
     (sub) => chosenLevels.length === 0 || chosenLevels.some((l) => (l.offered ?? []).length === 0 || (l.offered ?? []).some((o) => o.subjectId === sub.id)),
+  );
+
+  // Only classes and terms that actually have an exam are offered as filters.
+  const allExams = exams.data?.exams ?? [];
+  const classChoices = [...new Map(allExams.filter((e) => e.classLevel).map((e) => [e.classLevel!.id, e.classLevel!])).values()].sort((a, b) =>
+    (levels.find((l) => l.id === a.id)?.order ?? 0) - (levels.find((l) => l.id === b.id)?.order ?? 0),
+  );
+  const termChoices = [...new Map(allExams.map((e) => [e.term.id, { id: e.term.id, label: `${e.term.name} ${e.term.academicYear.name}` }])).values()];
+  const shown = allExams.filter(
+    (e) =>
+      (fClass === "" || (fClass === "school" ? !e.classLevel : e.classLevel?.id === fClass)) &&
+      (fTerm === "" || e.term.id === fTerm) &&
+      (fStatus === "" || e.status === fStatus),
   );
 
   function toggle(subjectId: string, on: boolean) {
@@ -339,7 +356,46 @@ export function Exams() {
 
       {exams.error && <Notice>{exams.error}</Notice>}
       {exams.data && exams.data.exams.length === 0 && <Empty>No exams yet.</Empty>}
-      {exams.data?.exams.map((e) => (
+      {exams.data && exams.data.exams.length > 1 && (
+        <div className="filters">
+          <Field label="Class">
+            <select value={fClass} onChange={(e) => setFClass(e.target.value)}>
+              <option value="">All classes</option>
+              <option value="school">Whole school</option>
+              {classChoices.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Term">
+            <select value={fTerm} onChange={(e) => setFTerm(e.target.value)}>
+              <option value="">All terms</option>
+              {termChoices.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Status">
+            <select value={fStatus} onChange={(e) => setFStatus(e.target.value)}>
+              <option value="">Any status</option>
+              {["DRAFT", "OPEN", "MARKING", "VALIDATED", "PUBLISHED", "CLOSED"].map((st) => (
+                <option key={st} value={st}>
+                  {st.charAt(0) + st.slice(1).toLowerCase()}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <span className="muted small">
+            Showing {shown.length} of {exams.data.exams.length}
+          </span>
+        </div>
+      )}
+      {exams.data && exams.data.exams.length > 1 && shown.length === 0 && <Empty>No exam matches those filters.</Empty>}
+      {shown.map((e) => (
         <ExamCard key={e.id} exam={e} onChanged={() => void exams.reload()} />
       ))}
       <p className="muted small">

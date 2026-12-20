@@ -9,6 +9,10 @@ export function downloadBlob(filename: string, blob: Blob) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export function downloadXlsx(filename: string, bytes: Uint8Array) {
+  downloadBlob(filename, new Blob([new Uint8Array(bytes)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+}
+
 export function downloadCsv(filename: string, csv: string) {
   // The BOM makes Excel open UTF-8 names correctly.
   downloadBlob(filename, new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));

@@ -315,6 +315,7 @@ export function Marks() {
         parsed.entries,
         max,
         defs,
+        levels?.map((l) => l.grade),
       );
       setRows((rs) =>
         rs.map((r) => {
@@ -325,7 +326,13 @@ export function Marks() {
             ...r,
             status: u.status,
             score: u.score === null ? "" : String(u.score),
-            level: r.levelMode && levels && u.score !== null && u.status === "PRESENT" ? levelOf(u.score, max, levels) : r.levelMode ? "" : r.level,
+            level: !r.levelMode
+              ? r.level
+              : u.level
+                ? u.level
+                : levels && u.score !== null && u.status === "PRESENT"
+                  ? levelOf(u.score, max, levels)
+                  : "",
             comps: u.comps ? { ...blankComps(defs), ...u.comps } : clear ? blankComps(defs) : r.comps,
             serverError: undefined,
           };
@@ -340,11 +347,11 @@ export function Marks() {
 
   function downloadTemplate() {
     if (!sheet.data) return;
-    const head = hasComps ? ["admission", "name", ...defs.map((d) => d.name)] : ["admission", "name", "score"];
+    const head = hasComps ? ["admission", "name", ...defs.map((d) => d.name)] : ["admission", "name", levels ? "level" : "score"];
     const body = rows.map((r) => [
       r.admissionNumber,
       r.name,
-      ...(hasComps ? defs.map((d) => r.comps[d.name] ?? "") : [r.status === "PRESENT" ? r.score : ""]),
+      ...(hasComps ? defs.map((d) => r.comps[d.name] ?? "") : [levels ? (r.status === "PRESENT" ? r.level : "") : r.status === "PRESENT" ? r.score : ""]),
     ]);
     downloadCsv(safeFilename(`marks ${exam?.name ?? ""} ${sheet.data.examSubject.subject}`) + ".csv", toCsv([head, ...body]));
   }

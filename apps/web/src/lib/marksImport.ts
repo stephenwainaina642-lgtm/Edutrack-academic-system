@@ -45,8 +45,12 @@ export function toCsv(rows: (string | number | null)[][]): string {
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
 
 const ADMISSION_HEADERS = ["admission", "admissionnumber", "admno", "adm", "admissionno", "regno"];
-const SCORE_HEADERS = ["score", "marks", "mark", "result", "total"];
+// "level", "P.L" and "P.I" are what schools call the performance level column on their sheets.
+const SCORE_HEADERS = ["score", "marks", "mark", "result", "total", "level", "performancelevel", "pl", "pi"];
 const STATUS_HEADERS = ["status"];
+
+/** EE, ME, AE, BE, optionally with 1 or 2 (EE1, ME2, ...). */
+const LEVEL_PATTERN = /^(EE|ME|AE|BE)[12]?$/i;
 
 const ABSENT_TOKENS = new Set(["a", "abs", "absent"]);
 const EXEMPT_TOKENS = new Set(["e", "ex", "exempt", "exempted", "na", "n/a", "nil"]);
@@ -56,6 +60,8 @@ export interface ParsedEntry {
   admissionNumber: string;
   score: number | null;
   status: MarkStatus | null; // null = no value given, leave the learner unchanged
+  /** A performance level such as ME1 or EE, when the cell holds a level instead of a number. */
+  level?: string;
   /** Raw cell text per paper/CAT, only for subjects that have components. */
   components?: { name: string; value: string }[];
   error?: string;
@@ -103,7 +109,10 @@ export function parseMarksTable(table: unknown[][], defs: ComponentDef[] = []): 
       const token = norm(rawScore);
       if (ABSENT_TOKENS.has(token)) entry.status = "ABSENT";
       else if (EXEMPT_TOKENS.has(token)) entry.status = "EXEMPT";
-      else {
+      else if (LEVEL_PATTERN.test(rawScore.trim())) {
+        entry.level = rawScore.trim().toUpperCase();
+        entry.status = "PRESENT";
+      } else {
         const n = Number(rawScore.replace(",", "."));
         if (!Number.isFinite(n)) entry.error = `"${rawScore}" is not a number`;
         else {
@@ -112,7 +121,7 @@ export function parseMarksTable(table: unknown[][], defs: ComponentDef[] = []): 
         }
       }
     }
-    if (!entry.error && entry.status === "PRESENT" && entry.score === null) {
+    if (!entry.error && entry.status === "PRESENT" && entry.score === null && !entry.level) {
       entry.error = "Status is present but no score was given";
     }
     entries.push(entry);
@@ -152,6 +161,8 @@ export interface ImportIssue {
 export interface ImportUpdate {
   score: number | null;
   status: MarkStatus;
+  /** A level from the file, already checked against the exam's scale. */
+  level?: string;
   /** Score text per paper/CAT (blank = not entered), for subjects with components. */
   comps?: Record<string, string>;
 }
@@ -163,7 +174,14 @@ export interface ImportPlan {
 }
 
 /** Matches parsed entries to the sheet by admission number and checks them against max marks. */
-export function planImport(sheet: SheetRow[], entries: ParsedEntry[], maxMarks: number, defs: ComponentDef[] = []): ImportPlan {
+export function planImport(
+  sheet: SheetRow[],
+  entries: ParsedEntry[],
+  maxMarks: number,
+  defs: ComponentDef[] = [],
+  /** The levels on the exam's scale (EE1, EE2, ...) when marks are entered by level; undefined when they are typed. */
+  levelCodes?: string[],
+): ImportPlan {
   const byAdm = new Map(sheet.map((s) => [s.admissionNumber.toLowerCase(), s]));
   const updates: ImportPlan["updates"] = new Map();
   const issues: ImportIssue[] = [];
@@ -192,6 +210,20 @@ export function planImport(sheet: SheetRow[], entries: ParsedEntry[], maxMarks: 
       if (out === "blank") blank++;
       else if (typeof out === "string") issues.push({ line: e.line, admissionNumber: e.admissionNumber, message: out });
       else updates.set(row.studentId, out);
+      continue;
+    }
+
+    if (e.level) {
+      if (!levelCodes) {
+        issues.push({ line: e.line, admissionNumber: e.admissionNumber, message: `"${e.level}" is a level, but this subject is marked out of ${maxMarks}. Enter a mark.` });
+        continue;
+      }
+      const code = levelCodes.find((c) => c.toUpperCase() === e.level);
+      if (!code) {
+        issues.push({ line: e.line, admissionNumber: e.admissionNumber, message: `"${e.level}" is not a level on this scale. Use one of: ${levelCodes.join(", ")}` });
+        continue;
+      }
+      updates.set(row.studentId, { score: null, status: "PRESENT", level: code });
       continue;
     }
 

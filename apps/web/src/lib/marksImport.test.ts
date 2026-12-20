@@ -109,3 +109,65 @@ describe("papers and CATs import", () => {
     expect(parseMarksTable([["admission", "score"], ["1001", "5"]], defs).fileError).toMatch(/Paper 1/);
   });
 });
+
+describe("importing performance levels", () => {
+  const sheet = [
+    { studentId: "s1", admissionNumber: "1001", name: "Ada", stream: "Grade 4 East", score: null, status: "MISSING" as const },
+    { studentId: "s2", admissionNumber: "1002", name: "Ben", stream: "Grade 4 East", score: null, status: "MISSING" as const },
+    { studentId: "s3", admissionNumber: "1003", name: "Cy", stream: "Grade 4 East", score: null, status: "MISSING" as const },
+    { studentId: "s4", admissionNumber: "1004", name: "Di", stream: "Grade 4 East", score: null, status: "MISSING" as const },
+  ];
+  const eight = ["EE1", "EE2", "ME1", "ME2", "AE1", "AE2", "BE1", "BE2"];
+  const four = ["EE", "ME", "AE", "BE"];
+
+  it("reads a Level column of letters, in any case", () => {
+    const parsed = parseMarksTable([["admission", "name", "level"], ["1001", "Ada", "me1"], ["1002", "Ben", " EE2 "], ["1003", "Cy", "BE"]]);
+    expect(parsed.fileError).toBeUndefined();
+    expect(parsed.entries.map((e) => e.level)).toEqual(["ME1", "EE2", "BE"]);
+    expect(parsed.entries.every((e) => e.status === "PRESENT" && e.score === null && !e.error)).toBe(true);
+  });
+
+  it("accepts P.L and P.I as the column name, as schools write them", () => {
+    expect(parseMarksTable([["Admission", "P.L"], ["1001", "AE2"]]).entries[0].level).toBe("AE2");
+    expect(parseMarksTable([["Admission", "P.I"], ["1001", "AE2"]]).entries[0].level).toBe("AE2");
+  });
+
+  it("applies levels that are on the scale and reports the ones that are not", () => {
+    const parsed = parseMarksTable([["admission", "level"], ["1001", "ME1"], ["1002", "ME"], ["1003", "XX"], ["1004", "ee2"]]);
+    const plan = planImport(sheet, parsed.entries, 100, [], eight);
+    expect(plan.updates.get("s1")).toMatchObject({ level: "ME1", status: "PRESENT", score: null });
+    expect(plan.updates.get("s4")).toMatchObject({ level: "EE2" });
+    // "ME" alone is not a level on the 8-level scale; "XX" is not a level at all
+    expect(plan.updates.has("s2")).toBe(false);
+    expect(plan.issues.map((i) => i.admissionNumber).sort()).toEqual(["1002", "1003"]);
+    expect(plan.issues.find((i) => i.admissionNumber === "1002")!.message).toContain("Use one of: EE1, EE2");
+  });
+
+  it("accepts band-only levels on the 4-level scale", () => {
+    const parsed = parseMarksTable([["admission", "level"], ["1001", "ME"], ["1002", "ME1"]]);
+    const plan = planImport(sheet, parsed.entries, 100, [], four);
+    expect(plan.updates.get("s1")).toMatchObject({ level: "ME" });
+    expect(plan.issues).toHaveLength(1); // ME1 is not on the 4-level scale
+  });
+
+  it("refuses a level for a subject that is marked out of a number", () => {
+    const parsed = parseMarksTable([["admission", "score"], ["1001", "ME1"]]);
+    const plan = planImport(sheet, parsed.entries, 100);
+    expect(plan.updates.size).toBe(0);
+    expect(plan.issues[0].message).toContain("marked out of 100");
+  });
+
+  it("still lets absent and exempt through on a level sheet", () => {
+    const parsed = parseMarksTable([["admission", "level"], ["1001", "ABS"], ["1002", "EX"], ["1003", ""]]);
+    const plan = planImport(sheet, parsed.entries, 100, [], eight);
+    expect(plan.updates.get("s1")).toMatchObject({ status: "ABSENT" });
+    expect(plan.updates.get("s2")).toMatchObject({ status: "EXEMPT" });
+    expect(plan.blank).toBe(1);
+  });
+
+  it("still reads numeric scores on a level sheet, so older files keep working", () => {
+    const parsed = parseMarksTable([["admission", "score"], ["1001", "62"]]);
+    const plan = planImport(sheet, parsed.entries, 100, [], eight);
+    expect(plan.updates.get("s1")).toMatchObject({ score: 62, status: "PRESENT" });
+  });
+});
