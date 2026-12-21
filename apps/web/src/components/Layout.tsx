@@ -36,6 +36,7 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
       { to: "/students", label: "Learners", icon: "users", roles: LEARNER_ADMIN },
       { to: "/class-records", label: "Attendance and remarks", icon: "check", roles: RECORD_KEEPERS, module: "records" },
       { to: "/insights", label: "Performance insights", icon: "trend", roles: RESULT_VIEWERS, module: "analysis" },
+      { to: "/assistant", label: "School assistant", icon: "spark", roles: ACADEMIC_OFFICE, module: "assistant" },
     ],
   },
   {

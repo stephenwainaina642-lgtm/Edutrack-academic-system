@@ -49,6 +49,12 @@ export const MODULES: ModuleDef[] = [
     paths: [/^\/api\/messages(\/|$|\?)/],
   },
   {
+    id: "assistant",
+    label: "AI assistant",
+    description: "Ask questions about the school's own results in plain language and get insights and recommendations. Read-only.",
+    paths: [/^\/api\/assistant(\/|$|\?)/],
+  },
+  {
     id: "promotion",
     label: "Year-end promotion",
     description: "Move learners to the next class at the end of the year.",

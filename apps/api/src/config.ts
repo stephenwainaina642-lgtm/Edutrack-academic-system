@@ -11,6 +11,11 @@ export const config = {
   corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:5173",
   jwtSecret: required("JWT_SECRET"),
   jwtExpiresIn: "8h",
+  // School assistant. Without a key the assistant page explains that it is not switched on yet.
+  assistant: {
+    apiKey: process.env.ANTHROPIC_API_KEY ?? "",
+    model: process.env.ASSISTANT_MODEL ?? "claude-sonnet-5-5",
+  },
   // Guardian messaging. Leave these unset and messages are recorded as dry runs, not delivered.
   messaging: {
     atUsername: process.env.AT_USERNAME ?? "",

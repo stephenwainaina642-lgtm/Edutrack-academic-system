@@ -213,3 +213,11 @@ Menus show only what a role can use, and the server enforces the same rules.
 Signed in as the platform administrator, **Platform overview** shows every school: schools active this week, learners and staff, schools that need attention (suspended, never signed in, no learners, gone quiet), schools joined per month and recent activity.
 
 Open **Manage** on a school to switch optional modules on or off: analysis and insights, report cards and report forms, term reports, attendance and remarks, teacher reports, guardian messages and year-end promotion. Learners, examinations, marks entry, results, staff and setup are always on. A module that is off disappears from the school's menu and the server refuses its API calls. Existing schools keep everything on. The change is stored in `School.disabledModules`, so it needs the `platform_modules` migration.
+
+## School assistant (AI)
+
+A **School assistant** page lets school leadership (administrator, principal, deputy, director of studies, examination officer) ask about their own school in plain language: a briefing on the latest results, learners who need support, girls and boys by class, which subjects to focus on, marking progress. It explains what it finds and suggests what to do.
+
+- **Read-only and school-bound.** It answers through a fixed set of read-only data tools. The school comes from the signed-in account, never from the question, so one school cannot reach another's data. It cannot change marks, learners or settings. Text found in the data is treated as data, not as instructions.
+- **Needs a key.** Set `ANTHROPIC_API_KEY` in `apps/api/.env` (and optionally `ASSISTANT_MODEL`). Without it the page says the assistant is not switched on yet. Questions go to Anthropic's API; only the data the tools return for that question is sent.
+- **Controlled and recorded.** It is a platform module (`assistant`), so it can be switched off per school. Each person is limited to 20 questions in 10 minutes. Each question is written to the audit log (the question text and which lookups ran, not the answer). Conversations are not stored.

@@ -9,6 +9,7 @@ import { Classes } from "./pages/Classes";
 import { Dashboard } from "./pages/Dashboard";
 import { Exams } from "./pages/Exams";
 import { Insights } from "./pages/Insights";
+import { Assistant } from "./pages/Assistant";
 import { Login } from "./pages/Login";
 import { Marks } from "./pages/Marks";
 import { Platform } from "./pages/Platform";
@@ -56,6 +57,7 @@ export function App() {
         <Route path="results" element={<Results />} />
         <Route path="term-reports" element={<TermReports />} />
         <Route path="insights" element={<Insights />} />
+        <Route path="assistant" element={<Assistant />} />
         <Route path="class-analysis" element={<ClassAnalysis />} />
         <Route path="report-forms" element={<ReportForms />} />
         <Route path="class-records" element={<ClassRecords />} />

@@ -17,6 +17,7 @@ describe("module catalogue", () => {
     expect(moduleForPath("/api/reports/7/submit")?.id).toBe("teacher_reports");
     expect(moduleForPath("/api/messages/results/send")?.id).toBe("guardian_messages");
     expect(moduleForPath("/api/setup/promotion")?.id).toBe("promotion");
+    expect(moduleForPath("/api/assistant/chat")?.id).toBe("assistant");
   });
 
   it("never gates the core product", () => {

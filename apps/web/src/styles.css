@@ -393,3 +393,25 @@ ul.attention li:last-child, ul.activity li:last-child { border-bottom: 0; }
 .modules-editor .radio-card { align-items: flex-start; background: #fff; }
 td > .panel { white-space: normal; }
 td > .panel table { white-space: nowrap; }
+
+/* ---- School assistant ---- */
+.chat { display: grid; gap: 14px; margin: 16px 0 12px; min-height: 320px; align-content: start; }
+.chat-empty { text-align: center; padding: 34px 16px 18px; display: grid; gap: 8px; justify-items: center; }
+.chat-empty h3 { margin: 4px 0 0; }
+.chat-empty p { margin: 0; }
+.chat-badge, .bubble-badge { display: grid; place-items: center; border-radius: 50%; background: var(--gold-soft); color: var(--gold-dark); border: 1px solid #e6d3a1; flex: none; }
+.chat-badge { width: 48px; height: 48px; }
+.bubble-badge { width: 28px; height: 28px; margin-top: 2px; }
+.chat-suggest { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; max-width: 760px; }
+.chat-suggest button { text-align: left; font-weight: 500; }
+.bubble { display: flex; gap: 10px; max-width: 820px; }
+.bubble.user { justify-self: end; }
+.bubble.user .bubble-body { background: var(--brand); color: #fff; border-radius: 12px 12px 2px 12px; padding: 10px 14px; }
+.bubble.assistant .bubble-body { background: var(--surface); border: 1px solid var(--line); border-radius: 2px 12px 12px 12px; padding: 12px 16px; box-shadow: var(--shadow); min-width: 0; }
+.bubble-body p { margin: 0 0 8px; line-height: 1.55; }
+.bubble-body p:last-child, .bubble-body ul:last-child, .bubble-body ol:last-child { margin-bottom: 0; }
+.bubble-body ul, .bubble-body ol { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 4px; }
+.looked { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line-2); font-size: 12.5px; color: var(--muted); }
+.composer { display: flex; gap: 10px; align-items: flex-end; position: sticky; bottom: 0; background: var(--bg); padding: 10px 0 4px; }
+.composer textarea { flex: 1; min-height: 52px; resize: none; }
+.composer button { min-height: 52px; padding: 0 26px; }

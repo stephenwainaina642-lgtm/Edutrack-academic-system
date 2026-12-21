@@ -5,6 +5,7 @@ import { config } from "./config.js";
 import { authenticate } from "./middleware/auth.js";
 import { moduleGate } from "./middleware/modules.js";
 import { analyticsRouter } from "./routes/analytics.js";
+import { assistantRouter } from "./routes/assistant.js";
 import { setupRouter } from "./routes/setup.js";
 import { errorHandler } from "./middleware/error.js";
 import { authRouter } from "./routes/auth.js";
@@ -40,6 +41,7 @@ export function createApp() {
   app.use("/api/invites", inviteAdminRouter);
   app.use("/api/analytics", analyticsRouter);
   app.use("/api/messages", messagesRouter);
+  app.use("/api/assistant", assistantRouter);
   app.use("/api/platform", platformRouter);
 
   app.use(errorHandler);
