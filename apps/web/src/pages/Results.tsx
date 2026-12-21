@@ -4,6 +4,7 @@ import { GuardianMessages } from "../components/GuardianMessages";
 import { Empty, Field, Notice, Tabs, Tile, band, fmt, pct } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { moduleOn } from "../lib/modules";
 import { downloadCsv, safeFilename } from "../lib/download";
 import { errorMessage, useExams, useFetch, useSetup } from "../lib/hooks";
 import { toCsv } from "../lib/marksImport";
@@ -53,7 +54,8 @@ export function Results() {
   const best7 = data?.exam.meanRule === "BEST_SEVEN";
   const ranked = data ? data.exam.rankingPolicy !== "NONE" : true;
   const label = streamOptions.find((s) => s.id === streamId)?.label ?? "All classes";
-  const canMessage = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER"].includes(user?.role ?? "");
+  const canMessage = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "EXAM_OFFICER"].includes(user?.role ?? "") && moduleOn(user, "guardian_messages");
+  const cardsOn = moduleOn(user, "report_cards");
   const published = exam?.status === "PUBLISHED" || exam?.status === "CLOSED";
   const provisional = exam && (exam.status === "OPEN" || exam.status === "MARKING");
 
@@ -178,9 +180,11 @@ export function Results() {
                   Message guardians
                 </button>
               )}
-              <button onClick={allCards} disabled={busy !== null || data.results.length === 0}>
-                {busy === "all" ? "Preparing..." : `Report cards (${data.results.length})`}
-              </button>
+              {cardsOn && (
+                <button onClick={allCards} disabled={busy !== null || data.results.length === 0}>
+                  {busy === "all" ? "Preparing..." : `Report cards (${data.results.length})`}
+                </button>
+              )}
             </div>
           </div>
 

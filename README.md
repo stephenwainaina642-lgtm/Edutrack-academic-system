@@ -207,3 +207,9 @@ Menus show only what a role can use, and the server enforces the same rules.
 3. Optional AI-assisted insights, read-only over authorised data and never changing marks
 4. Self-service school sign-up, billing and plans
 5. Staff import from Excel and a per-school audit log screen
+
+## Platform dashboard and modules
+
+Signed in as the platform administrator, **Platform overview** shows every school: schools active this week, learners and staff, schools that need attention (suspended, never signed in, no learners, gone quiet), schools joined per month and recent activity.
+
+Open **Manage** on a school to switch optional modules on or off: analysis and insights, report cards and report forms, term reports, attendance and remarks, teacher reports, guardian messages and year-end promotion. Learners, examinations, marks entry, results, staff and setup are always on. A module that is off disappears from the school's menu and the server refuses its API calls. Existing schools keep everything on. The change is stored in `School.disabledModules`, so it needs the `platform_modules` migration.

@@ -192,7 +192,7 @@ publicInviteRouter.post(
     });
     if (!user) return res.status(410).json({ error: GONE.USED });
     await audit({ schoolId: i.schoolId, userId: user.id, action: "invite.accept", entity: "StaffInvite", entityId: i.id });
-    const school = await prisma.school.findUnique({ where: { id: i.schoolId }, select: { name: true, curriculum: true, schoolType: true } });
+    const school = await prisma.school.findUnique({ where: { id: i.schoolId }, select: { name: true, curriculum: true, schoolType: true, disabledModules: true } });
     res.status(201).json({ token: signToken({ id: user.id, role: user.role, schoolId: user.schoolId }), user: { ...user, school } });
   }),
 );

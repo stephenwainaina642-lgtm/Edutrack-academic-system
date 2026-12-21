@@ -25,6 +25,8 @@ declare global {
   namespace Express {
     interface Request {
       user?: AuthUser;
+      /** Optional modules switched off for the caller's school. */
+      disabledModules?: string[];
     }
   }
 }
@@ -58,7 +60,7 @@ async function verify(req: Request, res: Response, next: NextFunction, allowPass
       schoolId: true,
       active: true,
       mustChangePassword: true,
-      school: { select: { status: true } },
+      school: { select: { status: true, disabledModules: true } },
     },
   });
   if (!user || !user.active) {
@@ -77,6 +79,7 @@ async function verify(req: Request, res: Response, next: NextFunction, allowPass
     });
   }
   req.user = { id: user.id, role: user.role, schoolId: user.schoolId };
+  req.disabledModules = user.school?.disabledModules ?? [];
   next();
 }
 

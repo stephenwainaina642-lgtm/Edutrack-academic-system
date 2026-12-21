@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { roleLabel, useAuth, type Role } from "../lib/auth";
 import { schoolTypeLabel } from "../lib/schoolTypes";
 import { ACADEMIC_OFFICE, LEADERSHIP, LEARNER_ADMIN, MARK_ENTRY, RECORD_KEEPERS, RESULT_VIEWERS } from "../lib/permissions";
+import { moduleOn, type ModuleId } from "../lib/modules";
 import { Icon } from "./Icon";
 
 interface NavItem {
@@ -12,6 +13,8 @@ interface NavItem {
   roles?: Role[];
   /** Shown only for schools that follow the CBC curriculum. */
   cbcOnly?: boolean;
+  /** Hidden when the platform has switched this module off for the school. */
+  module?: ModuleId;
 }
 
 const GROUPS: { label: string; items: NavItem[] }[] = [
@@ -22,26 +25,26 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
       { to: "/exams", label: "Examinations", icon: "clipboard", roles: ACADEMIC_OFFICE },
       { to: "/marks", label: "Marks entry", icon: "marks", roles: MARK_ENTRY },
       { to: "/results", label: "Results", icon: "file", roles: RESULT_VIEWERS },
-      { to: "/class-analysis", label: "Class analysis", icon: "chart", roles: RESULT_VIEWERS },
-      { to: "/term-reports", label: "Term reports", icon: "layers", roles: RESULT_VIEWERS },
-      { to: "/report-forms", label: "Report forms", icon: "award", roles: RESULT_VIEWERS, cbcOnly: true },
+      { to: "/class-analysis", label: "Class analysis", icon: "chart", roles: RESULT_VIEWERS, module: "analysis" },
+      { to: "/term-reports", label: "Term reports", icon: "layers", roles: RESULT_VIEWERS, module: "term_reports" },
+      { to: "/report-forms", label: "Report forms", icon: "award", roles: RESULT_VIEWERS, cbcOnly: true, module: "report_cards" },
     ],
   },
   {
     label: "Learners",
     items: [
       { to: "/students", label: "Learners", icon: "users", roles: LEARNER_ADMIN },
-      { to: "/class-records", label: "Attendance and remarks", icon: "check", roles: RECORD_KEEPERS },
-      { to: "/insights", label: "Performance insights", icon: "trend", roles: RESULT_VIEWERS },
+      { to: "/class-records", label: "Attendance and remarks", icon: "check", roles: RECORD_KEEPERS, module: "records" },
+      { to: "/insights", label: "Performance insights", icon: "trend", roles: RESULT_VIEWERS, module: "analysis" },
     ],
   },
   {
     label: "School",
     items: [
-      { to: "/reports", label: "Teacher reports", icon: "file" },
+      { to: "/reports", label: "Teacher reports", icon: "file", module: "teacher_reports" },
       { to: "/staff", label: "Staff and invitations", icon: "users", roles: LEADERSHIP },
       { to: "/classes", label: "Classes and teachers", icon: "school", roles: LEADERSHIP },
-      { to: "/promotion", label: "Year-end promotion", icon: "up", roles: LEADERSHIP },
+      { to: "/promotion", label: "Year-end promotion", icon: "up", roles: LEADERSHIP, module: "promotion" },
       { to: "/school-profile", label: "School profile", icon: "shield", roles: LEADERSHIP },
       { to: "/setup", label: "Setup", icon: "settings", roles: LEADERSHIP },
     ],
@@ -64,7 +67,7 @@ export function Layout() {
     .map((g) => ({
       ...g,
       items: g.items.filter(
-        (i) => (!i.roles || (user && i.roles.includes(user.role))) && (!i.cbcOnly || user?.school?.curriculum === "CBC_CBE"),
+        (i) => (!i.roles || (user && i.roles.includes(user.role))) && (!i.cbcOnly || user?.school?.curriculum === "CBC_CBE") && (!i.module || moduleOn(user, i.module)),
       ),
     }))
     .filter((g) => g.items.length > 0);

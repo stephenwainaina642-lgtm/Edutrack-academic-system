@@ -151,6 +151,9 @@ model School {
   contactEmail    String?
   contactPhone    String?
 
+  // Optional modules the platform has switched off for this school. Empty means everything is on.
+  disabledModules String[] @default([])
+
   users           User[]
   departments     Department[]
   academicYears   AcademicYear[]

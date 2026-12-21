@@ -20,7 +20,7 @@ const userSelect = {
   role: true,
   schoolId: true,
   mustChangePassword: true,
-  school: { select: { name: true, curriculum: true, schoolType: true } },
+  school: { select: { name: true, curriculum: true, schoolType: true, disabledModules: true } },
 } as const;
 
 authRouter.post(
@@ -36,7 +36,7 @@ authRouter.post(
 
     const user = await prisma.user.findUnique({
       where: { email: email.toLowerCase() },
-      include: { school: { select: { name: true, curriculum: true, schoolType: true, status: true } } },
+      include: { school: { select: { name: true, curriculum: true, schoolType: true, status: true, disabledModules: true } } },
     });
     const valid = user && user.active && (await bcrypt.compare(password, user.passwordHash));
     if (!user || !valid) {
@@ -64,7 +64,9 @@ authRouter.post(
         role: user.role,
         schoolId: user.schoolId,
         mustChangePassword: user.mustChangePassword,
-        school: user.school ? { name: user.school.name, curriculum: user.school.curriculum, schoolType: user.school.schoolType } : null,
+        school: user.school
+          ? { name: user.school.name, curriculum: user.school.curriculum, schoolType: user.school.schoolType, disabledModules: user.school.disabledModules }
+          : null,
       },
     });
   }),

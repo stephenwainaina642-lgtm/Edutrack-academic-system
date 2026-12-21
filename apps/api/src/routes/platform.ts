@@ -6,6 +6,8 @@ import { audit } from "../lib/audit.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole } from "../middleware/auth.js";
 import { provisionSchool } from "../services/onboarding.js";
+import { MODULES, cleanDisabled } from "../services/modules.js";
+import { attentionList, monthlyGrowth } from "../services/platformInsights.js";
 import { issueInvite } from "./invites.js";
 import {
   SCHOOL_CODE_PATTERN,
@@ -73,11 +75,82 @@ platformRouter.get(
         suspendedReason: s.suspendedReason,
         contactEmail: s.contactEmail,
         contactPhone: s.contactPhone,
+        disabledModules: s.disabledModules,
         createdAt: s.createdAt,
         students: s._count.students,
         staff: s._count.users,
         exams: s._count.exams,
         lastLoginAt: lastLogin.get(s.id) ?? null,
+      })),
+    });
+  }),
+);
+
+/** The optional modules a school can be given or denied. */
+platformRouter.get("/modules", (_req, res) => {
+  res.json({ modules: MODULES.map(({ id, label, description }) => ({ id, label, description })) });
+});
+
+const modulesSchema = z.object({ disabled: z.array(z.string()).max(50) });
+
+platformRouter.put(
+  "/schools/:id/modules",
+  asyncHandler(async (req, res) => {
+    const { disabled } = modulesSchema.parse(req.body);
+    const found = await prisma.school.findUnique({ where: { id: req.params.id }, select: { id: true, disabledModules: true } });
+    if (!found) return res.status(404).json({ error: "School not found" });
+    const next = cleanDisabled(disabled);
+    await prisma.school.update({ where: { id: found.id }, data: { disabledModules: next } });
+    await audit({
+      schoolId: found.id,
+      userId: req.user!.id,
+      action: "school.modules",
+      entity: "School",
+      entityId: found.id,
+      metadata: { before: found.disabledModules, after: next },
+    });
+    res.json({ disabledModules: next });
+  }),
+);
+
+/** Monitoring view: who is active, who needs attention, how the platform is growing and what just happened. */
+platformRouter.get(
+  "/overview",
+  asyncHandler(async (_req, res) => {
+    const now = new Date();
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const [schools, logins, recent] = await Promise.all([
+      prisma.school.findMany({
+        select: { id: true, name: true, status: true, createdAt: true, _count: { select: { students: true } } },
+      }),
+      prisma.user.groupBy({ by: ["schoolId"], where: { schoolId: { not: null } }, _max: { lastLoginAt: true } }),
+      prisma.auditLog.findMany({
+        where: { action: { not: "auth.login" } },
+        orderBy: { createdAt: "desc" },
+        take: 12,
+        include: { school: { select: { name: true } }, user: { select: { firstName: true, lastName: true } } },
+      }),
+    ]);
+    const lastLogin = new Map(logins.map((l) => [l.schoolId, l._max.lastLoginAt]));
+    const snapshots = schools.map((s) => ({
+      id: s.id,
+      name: s.name,
+      status: s.status,
+      createdAt: s.createdAt,
+      students: s._count.students,
+      lastLoginAt: lastLogin.get(s.id) ?? null,
+    }));
+    res.json({
+      weeklyActive: snapshots.filter((s) => s.lastLoginAt && s.lastLoginAt >= weekAgo).length,
+      neverSignedIn: snapshots.filter((s) => !s.lastLoginAt).length,
+      growth: monthlyGrowth(snapshots.map((s) => s.createdAt), now, 6),
+      attention: attentionList(snapshots, now).map(({ schoolId, name, reason }) => ({ schoolId, name, reason })),
+      recent: recent.map((r) => ({
+        id: r.id,
+        action: r.action,
+        school: r.school?.name ?? null,
+        user: r.user ? `${r.user.firstName} ${r.user.lastName}` : null,
+        createdAt: r.createdAt,
       })),
     });
   }),

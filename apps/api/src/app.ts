@@ -3,6 +3,7 @@ import express from "express";
 import helmet from "helmet";
 import { config } from "./config.js";
 import { authenticate } from "./middleware/auth.js";
+import { moduleGate } from "./middleware/modules.js";
 import { analyticsRouter } from "./routes/analytics.js";
 import { setupRouter } from "./routes/setup.js";
 import { errorHandler } from "./middleware/error.js";
@@ -28,6 +29,7 @@ export function createApp() {
   app.use("/api/invite", publicInviteRouter);
 
   app.use("/api", authenticate);
+  app.use("/api", moduleGate);
   app.use("/api/dashboard", dashboardRouter);
   app.use("/api/students", studentsRouter);
   app.use("/api/exams", examsRouter);

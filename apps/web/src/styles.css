@@ -380,3 +380,16 @@ a.button:hover { background: var(--brand-soft); }
 
 /* KCSE: subjects outside the best seven are shown faded */
 .not-counted { opacity: 0.5; }
+
+/* ---- Platform dashboard ---- */
+.masthead button.on-dark { background: var(--gold-bright); border-color: var(--gold-bright); color: var(--brand-ink); }
+.masthead button.on-dark:hover:not(:disabled) { background: #e2bd6c; border-color: #e2bd6c; }
+ul.attention, ul.activity { display: grid; gap: 2px; margin: 2px 0 0; }
+ul.attention li, ul.activity li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line-2); }
+ul.attention li:last-child, ul.activity li:last-child { border-bottom: 0; }
+.nowrap { white-space: nowrap; }
+.block { display: block; }
+.modules-editor { display: grid; gap: 8px; padding-bottom: 14px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.modules-editor .radio-card { align-items: flex-start; background: #fff; }
+td > .panel { white-space: normal; }
+td > .panel table { white-space: nowrap; }
