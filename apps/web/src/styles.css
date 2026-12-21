@@ -415,3 +415,18 @@ td > .panel table { white-space: nowrap; }
 .composer { display: flex; gap: 10px; align-items: flex-end; position: sticky; bottom: 0; background: var(--bg); padding: 10px 0 4px; }
 .composer textarea { flex: 1; min-height: 52px; resize: none; }
 .composer button { min-height: 52px; padding: 0 26px; }
+
+/* ---- Timetable ---- */
+table.timetable th, table.timetable td { white-space: normal; vertical-align: top; }
+table.timetable th:first-child, table.timetable td:first-child { width: 112px; white-space: nowrap; }
+table.timetable td.tt-cell { min-width: 132px; padding: 4px; }
+table.timetable tr.break-row td { background: var(--line-2); color: var(--muted); font-size: 12.5px; padding: 6px 10px; }
+.tt-slot { display: block; width: 100%; min-height: 54px; text-align: left; background: #fff; color: var(--ink); border: 1px dashed var(--line); border-radius: 6px; padding: 6px 8px; font-weight: 400; }
+.tt-slot:hover:not(:disabled) { background: var(--brand-soft); border-color: var(--brand-line); }
+.tt-edit { display: grid; gap: 6px; }
+.tt-edit select, .tt-edit input { width: 100%; }
+.small { font-size: 12px; }
+@media print {
+  table.timetable td.tt-cell { padding: 3px; }
+  .tt-slot { display: block !important; border: 0; padding: 2px; min-height: 0; }
+}

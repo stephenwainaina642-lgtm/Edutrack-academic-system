@@ -18,6 +18,8 @@ describe("module catalogue", () => {
     expect(moduleForPath("/api/messages/results/send")?.id).toBe("guardian_messages");
     expect(moduleForPath("/api/setup/promotion")?.id).toBe("promotion");
     expect(moduleForPath("/api/assistant/chat")?.id).toBe("assistant");
+    expect(moduleForPath("/api/timetable/stream/abc")?.id).toBe("timetable");
+    expect(moduleForPath("/api/timetable")?.id).toBe("timetable");
   });
 
   it("never gates the core product", () => {

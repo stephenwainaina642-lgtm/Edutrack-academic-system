@@ -18,6 +18,7 @@ import { marksRouter } from "./routes/marks.js";
 import { messagesRouter } from "./routes/messages.js";
 import { reportsRouter } from "./routes/reports.js";
 import { studentsRouter } from "./routes/students.js";
+import { timetableRouter } from "./routes/timetable.js";
 
 export function createApp() {
   const app = express();
@@ -42,6 +43,7 @@ export function createApp() {
   app.use("/api/analytics", analyticsRouter);
   app.use("/api/messages", messagesRouter);
   app.use("/api/assistant", assistantRouter);
+  app.use("/api/timetable", timetableRouter);
   app.use("/api/platform", platformRouter);
 
   app.use(errorHandler);

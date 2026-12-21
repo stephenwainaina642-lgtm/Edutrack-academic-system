@@ -221,3 +221,9 @@ A **School assistant** page lets school leadership (administrator, principal, de
 - **Read-only and school-bound.** It answers through a fixed set of read-only data tools. The school comes from the signed-in account, never from the question, so one school cannot reach another's data. It cannot change marks, learners or settings. Text found in the data is treated as data, not as instructions.
 - **Needs a key.** Set `ANTHROPIC_API_KEY` in `apps/api/.env` (and optionally `ASSISTANT_MODEL`). Without it the page says the assistant is not switched on yet. Questions go to Anthropic's API; only the data the tools return for that question is sent.
 - **Controlled and recorded.** It is a platform module (`assistant`), so it can be switched off per school. Each person is limited to 20 questions in 10 minutes. Each question is written to the audit log (the question text and which lookups ran, not the answer). Conversations are not stored.
+
+## Timetable
+
+Open **Timetable** in the School menu. A school first adds its day (the standard nine lessons with a break and lunch, or its own times) under the School day tab. Lessons are placed per class by clicking a cell and choosing a subject and teacher; the choices come from the teachers assigned to that class under Classes and teachers. The server refuses any placement that would put a class or a teacher in two places at once. **Fill the timetable automatically** previews and then places lessons for one class or all classes without moving anything already placed, and lists what could not fit. Teachers open **My timetable**; leadership and the academic office manage it. It is the `timetable` module, so the platform can switch it off per school.
+
+Database: this adds the timetable, fees and boarding tables in one migration (`npm run db:migrate -w apps/api -- --name timetable_fees_boarding`).

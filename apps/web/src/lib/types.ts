@@ -453,3 +453,34 @@ export interface SchoolProfile {
   passMark: number;
   supportThreshold: number;
 }
+
+// ---- Timetable ----
+export interface TimetablePeriod {
+  id: string;
+  number: number;
+  name: string;
+  startTime: string;
+  endTime: string;
+  isBreak: boolean;
+}
+export interface TimetableEntry {
+  id: string;
+  streamId: string;
+  periodId: string;
+  dayOfWeek: number;
+  room: string | null;
+  subject: { id: string; name: string; code: string };
+  teacher: { id: string; firstName: string; lastName: string };
+  stream: { id: string; name: string; classLevel: { name: string } };
+}
+export interface TimetableOption {
+  subjectId: string;
+  teacherId: string;
+  subject: { id: string; name: string; code: string };
+  teacher: { id: string; firstName: string; lastName: string };
+}
+export interface TimetableGenerateResult {
+  applied: boolean;
+  placed: number;
+  unplaced: { streamId: string; subjectId: string; teacherId: string; missing: number; cls?: string; subject?: string; teacher?: string }[];
+}

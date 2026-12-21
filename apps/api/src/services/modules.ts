@@ -55,6 +55,12 @@ export const MODULES: ModuleDef[] = [
     paths: [/^\/api\/assistant(\/|$|\?)/],
   },
   {
+    id: "timetable",
+    label: "Timetable",
+    description: "Lesson periods, a weekly timetable for every class and teacher, clash prevention and automatic filling.",
+    paths: [/^\/api\/timetable(\/|$|\?)/],
+  },
+  {
     id: "promotion",
     label: "Year-end promotion",
     description: "Move learners to the next class at the end of the year.",

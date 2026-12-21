@@ -27,6 +27,30 @@ enum Role {
   TEACHER
 }
 
+enum PaymentMethod {
+  CASH
+  MPESA
+  BANK
+  CHEQUE
+  OTHER
+}
+
+// Which learners a fee item is charged to.
+enum FeeApplies {
+  ALL
+  BOARDERS
+  DAY_SCHOLARS
+}
+
+enum ExeatStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  OUT
+  RETURNED
+  CANCELLED
+}
+
 // What a school offers. Decides the class levels, learning areas and grade scales it starts with.
 enum SchoolType {
   PRIMARY // PP1 to Grade 6
@@ -168,6 +192,14 @@ model School {
   messages        MessageLog[]
   learnerRecords  LearnerTermRecord[]
   invites         StaffInvite[]
+  timetablePeriods TimetablePeriod[]
+  timetableEntries TimetableEntry[]
+  feeItems        FeeItem[]
+  feePayments     FeePayment[]
+  feeAdjustments  FeeAdjustment[]
+  dormitories     Dormitory[]
+  placements      BoardingPlacement[]
+  exeats          ExeatRequest[]
 }
 
 model User {
@@ -194,6 +226,10 @@ model User {
   enteredMarks  Mark[]
   notifications Notification[]
   auditLogs     AuditLog[]
+  timetable     TimetableEntry[]
+  recordedPayments FeePayment[]    @relation("PaymentRecorder")
+  adjustments   FeeAdjustment[]    @relation("AdjustmentAuthor")
+  approvedExeats ExeatRequest[]    @relation("ExeatApprover")
 
   @@index([schoolId, role])
 }
@@ -234,6 +270,9 @@ model Term {
 
   exams          Exam[]
   learnerRecords LearnerTermRecord[]
+  feeItems       FeeItem[]
+  feePayments    FeePayment[]
+  feeAdjustments FeeAdjustment[]
 
   @@unique([academicYearId, name])
 }
@@ -250,6 +289,7 @@ model ClassLevel {
   streams  Stream[]
   offered  ClassLevelSubject[]
   exams    Exam[]
+  feeItems FeeItem[]
 
   @@unique([schoolId, name])
 }
@@ -264,6 +304,7 @@ model Stream {
 
   students    Student[]
   assignments TeacherAssignment[]
+  timetable   TimetableEntry[]
 
   @@unique([classLevelId, name])
 }
@@ -283,6 +324,7 @@ model Subject {
   assignments     TeacherAssignment[]
   examSubjects    ExamSubject[]
   studentSubjects StudentSubject[]
+  timetable       TimetableEntry[]
 
   @@unique([schoolId, code])
 }
@@ -311,6 +353,10 @@ model Student {
   marks    Mark[]
   subjects StudentSubject[]
   messages MessageLog[]
+  feePayments    FeePayment[]
+  feeAdjustments FeeAdjustment[]
+  placements     BoardingPlacement[]
+  exeats         ExeatRequest[]
 
   @@unique([schoolId, admissionNumber])
   @@unique([schoolId, upi])
@@ -554,4 +600,157 @@ model StaffInvite {
   createdAt   DateTime  @default(now())
 
   @@index([schoolId, email])
+}
+
+// ---- Timetable ---------------------------------------------------------------
+
+// A teaching slot in the school day (lesson, break or lunch). Times are "HH:MM" text.
+model TimetablePeriod {
+  id        String  @id @default(cuid())
+  schoolId  String
+  school    School  @relation(fields: [schoolId], references: [id])
+  number    Int
+  name      String
+  startTime String
+  endTime   String
+  isBreak   Boolean @default(false)
+
+  entries TimetableEntry[]
+
+  @@unique([schoolId, number])
+}
+
+// One lesson: a class, a day, a period, a subject and the teacher taking it.
+// The two unique rules make a class clash or a teacher clash impossible to save.
+model TimetableEntry {
+  id        String          @id @default(cuid())
+  schoolId  String
+  school    School          @relation(fields: [schoolId], references: [id])
+  streamId  String
+  stream    Stream          @relation(fields: [streamId], references: [id])
+  periodId  String
+  period    TimetablePeriod @relation(fields: [periodId], references: [id])
+  dayOfWeek Int // 1 = Monday ... 5 = Friday
+  subjectId String
+  subject   Subject         @relation(fields: [subjectId], references: [id])
+  teacherId String
+  teacher   User            @relation(fields: [teacherId], references: [id])
+  room      String?
+
+  @@unique([streamId, periodId, dayOfWeek])
+  @@unique([teacherId, periodId, dayOfWeek])
+  @@index([schoolId])
+}
+
+// ---- Fees ----------------------------------------------------------------------
+
+// A charge for a term, for one class level or for the whole school. Amounts are whole shillings.
+model FeeItem {
+  id           String      @id @default(cuid())
+  schoolId     String
+  school       School      @relation(fields: [schoolId], references: [id])
+  termId       String
+  term         Term        @relation(fields: [termId], references: [id])
+  classLevelId String?
+  classLevel   ClassLevel? @relation(fields: [classLevelId], references: [id])
+  name         String
+  amount       Int
+  appliesTo    FeeApplies  @default(ALL)
+
+  @@index([schoolId, termId])
+}
+
+// Money received. Payments are never deleted: a mistake is voided with a reason.
+model FeePayment {
+  id           String        @id @default(cuid())
+  schoolId     String
+  school       School        @relation(fields: [schoolId], references: [id])
+  studentId    String
+  student      Student       @relation(fields: [studentId], references: [id])
+  termId       String
+  term         Term          @relation(fields: [termId], references: [id])
+  amount       Int
+  method       PaymentMethod
+  reference    String?
+  receiptNo    String
+  paidAt       DateTime      @default(now())
+  recordedById String
+  recordedBy   User          @relation("PaymentRecorder", fields: [recordedById], references: [id])
+  note         String?
+  voidedAt     DateTime?
+  voidReason   String?
+
+  @@unique([schoolId, receiptNo])
+  @@index([schoolId, termId])
+  @@index([studentId])
+}
+
+// A waiver, bursary or correction. A negative amount reduces what the learner owes.
+model FeeAdjustment {
+  id          String   @id @default(cuid())
+  schoolId    String
+  school      School   @relation(fields: [schoolId], references: [id])
+  studentId   String
+  student     Student  @relation(fields: [studentId], references: [id])
+  termId      String
+  term        Term     @relation(fields: [termId], references: [id])
+  amount      Int
+  reason      String
+  createdById String
+  createdBy   User     @relation("AdjustmentAuthor", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@index([schoolId, termId])
+}
+
+// ---- Boarding ----------------------------------------------------------------------
+
+model Dormitory {
+  id       String  @id @default(cuid())
+  schoolId String
+  school   School  @relation(fields: [schoolId], references: [id])
+  name     String
+  gender   String // BOYS, GIRLS or MIXED
+  capacity Int
+  active   Boolean @default(true)
+
+  placements BoardingPlacement[]
+
+  @@unique([schoolId, name])
+}
+
+// Where a boarder sleeps. A placement with no end date is the current one.
+model BoardingPlacement {
+  id          String    @id @default(cuid())
+  schoolId    String
+  school      School    @relation(fields: [schoolId], references: [id])
+  studentId   String
+  student     Student   @relation(fields: [studentId], references: [id])
+  dormitoryId String
+  dormitory   Dormitory @relation(fields: [dormitoryId], references: [id])
+  bed         String?
+  since       DateTime  @default(now())
+  endedAt     DateTime?
+
+  @@index([schoolId, endedAt])
+  @@index([studentId])
+}
+
+// A boarder's request to leave school grounds and return.
+model ExeatRequest {
+  id           String      @id @default(cuid())
+  schoolId     String
+  school       School      @relation(fields: [schoolId], references: [id])
+  studentId    String
+  student      Student     @relation(fields: [studentId], references: [id])
+  reason       String
+  leaveAt      DateTime
+  returnBy     DateTime
+  status       ExeatStatus @default(PENDING)
+  approvedById String?
+  approvedBy   User?       @relation("ExeatApprover", fields: [approvedById], references: [id])
+  returnedAt   DateTime?
+  createdAt    DateTime    @default(now())
+
+  @@index([schoolId, status])
 }
