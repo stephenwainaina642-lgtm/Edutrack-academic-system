@@ -12,6 +12,7 @@ export const INVITABLE_ROLES: Exclude<Role, "SUPER_ADMIN">[] = [
   "HOD",
   "EXAM_OFFICER",
   "REGISTRAR",
+  "BURSAR",
   "TEACHER",
 ];
 
@@ -63,6 +64,13 @@ const ROLE_ALIASES: Record<string, Exclude<Role, "SUPER_ADMIN">> = {
   "exams officer": "EXAM_OFFICER",
   registrar: "REGISTRAR",
   admissions: "REGISTRAR",
+  bursar: "BURSAR",
+  accountant: "BURSAR",
+  "accounts clerk": "BURSAR",
+  "accounts officer": "BURSAR",
+  "finance officer": "BURSAR",
+  accounts: "BURSAR",
+  finance: "BURSAR",
   "director of studies": "DIRECTOR_OF_STUDIES",
   dos: "DIRECTOR_OF_STUDIES",
   "deputy principal": "DEPUTY_PRINCIPAL",

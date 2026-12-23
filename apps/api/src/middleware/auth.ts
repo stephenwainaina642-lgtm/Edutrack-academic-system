@@ -12,6 +12,7 @@ export type Role =
   | "HOD"
   | "EXAM_OFFICER"
   | "REGISTRAR"
+  | "BURSAR"
   | "TEACHER";
 
 export interface AuthUser {

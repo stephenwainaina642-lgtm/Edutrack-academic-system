@@ -24,7 +24,7 @@ interface Issued {
   token: string;
 }
 
-const INVITE_ROLES: Role[] = ["TEACHER", "HOD", "EXAM_OFFICER", "REGISTRAR", "DIRECTOR_OF_STUDIES", "DEPUTY_PRINCIPAL", "PRINCIPAL", "SCHOOL_ADMIN"];
+const INVITE_ROLES: Role[] = ["TEACHER", "HOD", "EXAM_OFFICER", "REGISTRAR", "BURSAR", "DIRECTOR_OF_STUDIES", "DEPUTY_PRINCIPAL", "PRINCIPAL", "SCHOOL_ADMIN"];
 const date = (s: string) => new Date(s).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const STATUS_LABEL = { PENDING: "Waiting", USED: "Joined", EXPIRED: "Expired", REVOKED: "Cancelled" } as const;
 

@@ -24,6 +24,7 @@ enum Role {
   HOD
   EXAM_OFFICER
   REGISTRAR
+  BURSAR
   TEACHER
 }
 

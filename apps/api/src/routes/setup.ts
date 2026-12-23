@@ -176,7 +176,7 @@ const teacherSchema = z.object({
   // Leave blank and a temporary password is generated and shown once.
   password: z.string().min(8, "Temporary password must be at least 8 characters").optional().or(z.literal("")),
   role: z
-    .enum(["TEACHER", "HOD", "EXAM_OFFICER", "REGISTRAR", "DIRECTOR_OF_STUDIES", "DEPUTY_PRINCIPAL", "PRINCIPAL", "SCHOOL_ADMIN"])
+    .enum(["TEACHER", "HOD", "EXAM_OFFICER", "REGISTRAR", "BURSAR", "DIRECTOR_OF_STUDIES", "DEPUTY_PRINCIPAL", "PRINCIPAL", "SCHOOL_ADMIN"])
     .default("TEACHER"),
   departmentId: z.string().optional().nullable(),
 });

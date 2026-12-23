@@ -11,6 +11,7 @@ export type Role =
   | "HOD"
   | "EXAM_OFFICER"
   | "REGISTRAR"
+  | "BURSAR"
   | "TEACHER";
 
 const ROLE_LABELS: Record<Role, string> = {
@@ -20,6 +21,7 @@ const ROLE_LABELS: Record<Role, string> = {
   DEPUTY_PRINCIPAL: "Deputy principal",
   DIRECTOR_OF_STUDIES: "Director of studies",
   REGISTRAR: "Registrar",
+  BURSAR: "Bursar",
   HOD: "Head of department",
   EXAM_OFFICER: "Examination officer",
   TEACHER: "Teacher",

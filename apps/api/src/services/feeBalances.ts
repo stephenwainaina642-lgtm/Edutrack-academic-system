@@ -1,5 +1,5 @@
 import { prisma } from "../lib/prisma.js";
-import { statusOf, statementFor, type FeeStatus } from "./fees.js";
+import { currentTerm, feeTotals, statusOf, statementFor, topOwing, type FeeStatus } from "./fees.js";
 
 export interface BalanceRow {
   studentId: string;
@@ -80,4 +80,32 @@ export async function schoolBalances(
       status: statusOf(row.charged + row.adjustments, row.cumulative),
     };
   });
+}
+
+/** The bursar's opening view: this term's collection, who owes the most and what came in this week. */
+export async function feeDashboard(schoolId: string) {
+  const terms = await prisma.term.findMany({ where: { academicYear: { schoolId } }, include: { academicYear: true } });
+  const term = currentTerm(terms);
+  if (!term) return null;
+  const rows = (await schoolBalances(schoolId, term.id)) ?? [];
+  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const week = await prisma.feePayment.aggregate({
+    where: { schoolId, termId: term.id, voidedAt: null, paidAt: { gte: weekAgo } },
+    _sum: { amount: true },
+    _count: { _all: true },
+  });
+  return {
+    termId: term.id,
+    term: `${term.name} ${term.academicYear.name}`,
+    ...feeTotals(rows),
+    lastSevenDays: { amount: week._sum.amount ?? 0, payments: week._count._all },
+    topOwing: topOwing(rows, 8).map((r) => ({
+      studentId: r.studentId,
+      name: r.name,
+      admissionNumber: r.admissionNumber,
+      className: r.className,
+      balance: r.balance,
+      guardianPhone: r.guardianPhone,
+    })),
+  };
 }

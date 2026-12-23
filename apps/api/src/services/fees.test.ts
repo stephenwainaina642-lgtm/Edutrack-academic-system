@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   amountProblem,
   chargedFor,
+  currentTerm,
+  feeTotals,
+  topOwing,
   formatReceiptNo,
   itemApplies,
   normaliseReference,
@@ -148,5 +151,84 @@ describe("receipts and amounts", () => {
 
   it("normalises references so the same M-Pesa code is recognised", () => {
     expect(normaliseReference(" sk12 ab34 ")).toBe("SK12AB34");
+  });
+});
+
+describe("feeTotals", () => {
+  const row = (charged: number, adjustments: number, paid: number) => ({ charged, adjustments, paid, balance: charged + adjustments - paid });
+
+  it("adds up expected, collected and outstanding", () => {
+    const t = feeTotals([row(10000, 0, 10000), row(10000, 0, 4000), row(10000, -2000, 0)]);
+    expect(t.expected).toBe(28000);
+    expect(t.collected).toBe(14000);
+    expect(t.outstanding).toBe(14000);
+    expect(t.owing).toBe(2);
+    expect(t.learners).toBe(3);
+    expect(t.collectionRate).toBe(50);
+  });
+
+  it("does not let an overpayment reduce what others owe", () => {
+    const t = feeTotals([row(10000, 0, 12000), row(10000, 0, 0)]);
+    expect(t.outstanding).toBe(10000);
+    expect(t.owing).toBe(1);
+  });
+
+  it("has no collection rate when nothing was expected", () => {
+    expect(feeTotals([]).collectionRate).toBeNull();
+    expect(feeTotals([row(0, 0, 0)]).collectionRate).toBeNull();
+  });
+
+  it("never reports more than 100% collected", () => {
+    expect(feeTotals([row(1000, 0, 5000)]).collectionRate).toBe(100);
+  });
+});
+
+describe("topOwing", () => {
+  const rows = [
+    { name: "Cheche", balance: 500 },
+    { name: "Amani", balance: 9000 },
+    { name: "Baraka", balance: 0 },
+    { name: "Dala", balance: -300 },
+    { name: "Eshe", balance: 9000 },
+  ];
+
+  it("lists the biggest balances first and leaves out anyone who owes nothing", () => {
+    expect(topOwing(rows, 10).map((r) => r.name)).toEqual(["Amani", "Eshe", "Cheche"]);
+  });
+
+  it("keeps to the number asked for", () => {
+    expect(topOwing(rows, 2)).toHaveLength(2);
+  });
+
+  it("does not change the list it was given", () => {
+    const copy = rows.map((r) => ({ ...r }));
+    topOwing(copy, 3);
+    expect(copy.map((r) => r.name)).toEqual(rows.map((r) => r.name));
+  });
+});
+
+describe("currentTerm", () => {
+  const d = (s: string) => new Date(s);
+  const terms = [
+    { name: "Term 3", startDate: d("2026-09-01"), endDate: d("2026-11-20") },
+    { name: "Term 1", startDate: d("2026-01-05"), endDate: d("2026-04-03") },
+    { name: "Term 2", startDate: d("2026-05-04"), endDate: d("2026-08-07") },
+  ];
+
+  it("picks the term running today", () => {
+    expect(currentTerm(terms, d("2026-06-10"))?.name).toBe("Term 2");
+  });
+
+  it("picks the latest started term during a holiday", () => {
+    expect(currentTerm(terms, d("2026-04-20"))?.name).toBe("Term 1");
+    expect(currentTerm(terms, d("2026-12-23"))?.name).toBe("Term 3");
+  });
+
+  it("picks the first term before any has started", () => {
+    expect(currentTerm(terms, d("2025-12-01"))?.name).toBe("Term 1");
+  });
+
+  it("returns null with no terms", () => {
+    expect(currentTerm([], d("2026-06-10"))).toBeNull();
   });
 });

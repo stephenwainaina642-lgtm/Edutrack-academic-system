@@ -4,7 +4,7 @@ import { prisma } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf } from "../middleware/auth.js";
-import { FEE_OFFICE, LEADERSHIP } from "../services/permissions.js";
+import { FEE_OFFICE, FEE_STRUCTURE, LEADERSHIP } from "../services/permissions.js";
 import { schoolBalances } from "../services/feeBalances.js";
 import {
   amountProblem,
@@ -20,6 +20,8 @@ export const feesRouter = Router();
 
 feesRouter.use(requireRole(...FEE_OFFICE));
 const leadership = requireRole(...LEADERSHIP);
+// The fee structure is the bursar's to maintain; waivers and voiding stay with leadership.
+const feeStructure = requireRole(...FEE_STRUCTURE);
 
 const termOf = (schoolId: string, termId: string) =>
   prisma.term.findFirst({ where: { id: termId, academicYear: { schoolId } }, include: { academicYear: { select: { name: true } } } });
@@ -53,7 +55,7 @@ const itemBody = z.object({
 
 feesRouter.post(
   "/items",
-  leadership,
+  feeStructure,
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
@@ -70,7 +72,7 @@ feesRouter.post(
 
 feesRouter.patch(
   "/items/:id",
-  leadership,
+  feeStructure,
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
@@ -84,7 +86,7 @@ feesRouter.patch(
 
 feesRouter.delete(
   "/items/:id",
-  leadership,
+  feeStructure,
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
@@ -98,7 +100,7 @@ feesRouter.delete(
 /** Copy last term's structure into a new term, once. */
 feesRouter.post(
   "/items/copy",
-  leadership,
+  feeStructure,
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;

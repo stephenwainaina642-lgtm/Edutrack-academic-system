@@ -4,15 +4,17 @@ import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf } from "../middleware/auth.js";
 import { LEADERSHIP } from "../services/permissions.js";
 import { markingProgress, performanceSnapshot, registrySummary, teacherTodo } from "../services/dashboard.js";
+import { feeDashboard } from "../services/feeBalances.js";
 import { teacherStreamIds } from "../services/results.js";
 
-type Kind = "LEADERSHIP" | "ACADEMIC" | "HOD" | "TEACHER" | "REGISTRAR";
+type Kind = "LEADERSHIP" | "ACADEMIC" | "HOD" | "TEACHER" | "REGISTRAR" | "BURSAR";
 
 function kindOf(role: string): Kind {
   if (role === "SCHOOL_ADMIN" || role === "PRINCIPAL" || role === "DEPUTY_PRINCIPAL") return "LEADERSHIP";
   if (role === "DIRECTOR_OF_STUDIES" || role === "EXAM_OFFICER") return "ACADEMIC";
   if (role === "HOD") return "HOD";
   if (role === "REGISTRAR") return "REGISTRAR";
+  if (role === "BURSAR") return "BURSAR";
   return "TEACHER";
 }
 
@@ -138,6 +140,9 @@ dashboardRouter.get(
         ? await performanceSnapshot(schoolId, { allowedStreamIds: streamIds }, { ...opts, subjectCodes: new Set(assigned.map((a: { subject: { code: string } }) => a.subject.code)) })
         : null;
       body.myReports = await myReports();
+    } else if (kind === "BURSAR") {
+      // Fees are only shown if the school has the fees module on; otherwise the bursar sees an empty overview.
+      body.fees = (req.disabledModules ?? []).includes("fees") ? null : await feeDashboard(schoolId);
     } else {
       body.registry = await registrySummary(schoolId);
       body.myReports = await myReports();

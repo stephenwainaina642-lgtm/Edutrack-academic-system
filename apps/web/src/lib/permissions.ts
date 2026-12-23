@@ -10,8 +10,12 @@ export const ACADEMIC_OFFICE: Role[] = [...LEADERSHIP, "DIRECTOR_OF_STUDIES", "E
 export const LEARNER_ADMIN: Role[] = [...LEADERSHIP, "REGISTRAR", "EXAM_OFFICER"];
 export const MARK_ENTRY: Role[] = [...ACADEMIC_OFFICE, "HOD", "TEACHER"];
 export const RESULT_VIEWERS: Role[] = [...ACADEMIC_OFFICE, "HOD", "TEACHER"];
-/** Who handles school fees. Waivers, voiding and the fee structure stay with leadership. */
-export const FEE_OFFICE: Role[] = [...LEADERSHIP, "REGISTRAR"];
+/** Who handles school fees. Waivers and voiding a receipt stay with leadership. */
+export const FEE_OFFICE: Role[] = [...LEADERSHIP, "REGISTRAR", "BURSAR"];
+/** Who may set the fee structure. */
+export const FEE_STRUCTURE: Role[] = [...LEADERSHIP, "BURSAR"];
+/** Who writes or reviews reports to the principal. */
+export const REPORT_USERS: Role[] = [...LEADERSHIP, "DIRECTOR_OF_STUDIES", "HOD", "TEACHER", "EXAM_OFFICER", "REGISTRAR"];
 /** Who runs boarding. Approving an exeat stays with leadership. */
 export const BOARDING_OFFICE: Role[] = [...LEADERSHIP, "REGISTRAR"];
 /** Class teachers and leadership keep attendance and comments. */
@@ -29,6 +33,7 @@ export const ROLE_ACCESS: Record<string, string> = {
   DIRECTOR_OF_STUDIES: "Examinations, marks, results, analysis, and reviewing teachers' reports.",
   EXAM_OFFICER: "Creates and publishes examinations, enters marks and manages learners.",
   REGISTRAR: "Learner records and imports only.",
+  BURSAR: "School fees: payments and receipts, balances and statements, and the fee structure. Cannot waive fees or cancel a receipt.",
   HOD: "Sees marks, results and analysis, and writes reports to the principal.",
   TEACHER: "Marks and results for the classes and learning areas assigned to them, and the classes they teach as class teacher.",
 };

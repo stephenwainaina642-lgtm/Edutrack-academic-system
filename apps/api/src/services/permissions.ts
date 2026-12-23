@@ -19,8 +19,14 @@ export const RESULT_VIEWERS: Role[] = [...ACADEMIC_OFFICE, "HOD", "TEACHER"];
 export const REPORT_AUTHORS: Role[] = ["TEACHER", "HOD", "EXAM_OFFICER", "DIRECTOR_OF_STUDIES", "REGISTRAR"];
 export const REPORT_REVIEWERS: Role[] = [...LEADERSHIP, "DIRECTOR_OF_STUDIES"];
 
-/** Who handles school fees: leadership and the registrar. Waivers and voiding stay with leadership. */
-export const FEE_OFFICE: Role[] = [...LEADERSHIP, "REGISTRAR"];
+/**
+ * Who handles school fees: leadership, the registrar and the bursar. Taking payments and reading balances is open to all of them.
+ * Waivers and voiding a receipt stay with leadership, so whoever takes cash cannot cancel their own receipt.
+ */
+export const FEE_OFFICE: Role[] = [...LEADERSHIP, "REGISTRAR", "BURSAR"];
+
+/** Who may set the fee structure (what is charged to whom). The bursar drafts it day to day. */
+export const FEE_STRUCTURE: Role[] = [...LEADERSHIP, "BURSAR"];
 
 /** Who runs boarding: leadership and the registrar. Approving an exeat stays with leadership. */
 export const BOARDING_OFFICE: Role[] = [...LEADERSHIP, "REGISTRAR"];

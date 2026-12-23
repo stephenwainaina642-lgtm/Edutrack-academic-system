@@ -3,6 +3,7 @@ import { Checklist } from "../components/Checklist";
 import { Empty, Notice, Tile, fmt, plural } from "../components/ui";
 import { roleLabel, useAuth } from "../lib/auth";
 import { useFetch } from "../lib/hooks";
+import { kes } from "../lib/money";
 
 interface Stat {
   label: string;
@@ -47,8 +48,19 @@ interface Registry {
   gaps: { guardianPhone: number; upi: number; dateOfBirth: number; gender: number };
   recent: { name: string; admissionNumber: string; stream: string }[];
 }
+interface FeeOverview {
+  term: string;
+  expected: number;
+  collected: number;
+  outstanding: number;
+  owing: number;
+  learners: number;
+  collectionRate: number | null;
+  lastSevenDays: { amount: number; payments: number };
+  topOwing: { studentId: string; name: string; admissionNumber: string; className: string; balance: number; guardianPhone: string | null }[];
+}
 interface Overview {
-  kind: "LEADERSHIP" | "ACADEMIC" | "HOD" | "TEACHER" | "REGISTRAR";
+  kind: "LEADERSHIP" | "ACADEMIC" | "HOD" | "TEACHER" | "REGISTRAR" | "BURSAR";
   school: string;
   department?: string | null;
   notifications: { id: string; message: string }[];
@@ -61,6 +73,7 @@ interface Overview {
   reportsToReview?: { pending: number; latest: { id: string; title: string; author: string }[] };
   myReports?: Record<string, number>;
   registry?: Registry;
+  fees?: FeeOverview | null;
 }
 
 const greeting = () => {
@@ -153,11 +166,13 @@ function Body({ d }: { d: Overview }) {
         </section>
       )}
 
+      {d.kind === "BURSAR" && <FeesOverview f={d.fees ?? null} />}
+
       {d.kind === "TEACHER" && <TodoPanel todo={d.todo ?? []} classes={d.classes ?? []} />}
       {(d.kind === "LEADERSHIP" || d.kind === "ACADEMIC" || d.kind === "HOD") && <MarkingPanel marking={open} />}
       {d.workflow && <WorkflowPanel counts={d.workflow} />}
 
-      {d.kind !== "REGISTRAR" && (p ? <PerformancePanel p={p} kind={d.kind} /> : <NoResults />)}
+      {d.kind !== "REGISTRAR" && d.kind !== "BURSAR" && (p ? <PerformancePanel p={p} kind={d.kind} /> : <NoResults />)}
       {d.registry && <RegistryPanel r={d.registry} />}
       {d.reportsToReview && <ReviewPanel r={d.reportsToReview} />}
       {d.myReports && <MyReportsPanel counts={d.myReports} />}
@@ -172,6 +187,63 @@ function Body({ d }: { d: Overview }) {
           </ul>
         </section>
       )}
+    </>
+  );
+}
+
+function FeesOverview({ f }: { f: FeeOverview | null }) {
+  if (!f) {
+    return (
+      <section className="panel">
+        <strong>School fees</strong>
+        <Empty>Fees are not set up yet. Add this term's fee structure under <Link to="/fees">School fees</Link>.</Empty>
+      </section>
+    );
+  }
+  const rate = f.collectionRate;
+  return (
+    <>
+      <section className="tiles">
+        <Tile value={kes(f.expected)} label={`Expected, ${f.term}`} />
+        <Tile value={kes(f.collected)} label={rate === null ? "Collected" : `Collected (${fmt(rate)}%)`} />
+        <Tile value={kes(f.outstanding)} label={`Outstanding, ${plural(f.owing, "learner")}`} />
+        <Tile value={kes(f.lastSevenDays.amount)} label={`Received in the last 7 days (${plural(f.lastSevenDays.payments, "payment")})`} />
+      </section>
+      <section className="panel">
+        <strong>Largest balances</strong>
+        {f.topOwing.length === 0 ? (
+          <Empty>{f.expected === 0 ? "No fees have been charged for this term yet." : "Nobody owes anything for this term."}</Empty>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Learner</th>
+                  <th>Class</th>
+                  <th>Guardian phone</th>
+                  <th className="num">Balance</th>
+                </tr>
+              </thead>
+              <tbody>
+                {f.topOwing.map((r) => (
+                  <tr key={r.studentId}>
+                    <td>
+                      {r.name}
+                      <div className="muted small">{r.admissionNumber}</div>
+                    </td>
+                    <td>{r.className}</td>
+                    <td>{r.guardianPhone ?? "–"}</td>
+                    <td className="num">{kes(r.balance)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="small muted">
+          <Link to="/fees">Open school fees</Link> to record a payment or see every balance.
+        </p>
+      </section>
     </>
   );
 }

@@ -5,7 +5,7 @@ import { useAuth } from "../lib/auth";
 import { downloadCsv, safeFilename } from "../lib/download";
 import { errorMessage, useFetch, useSetup } from "../lib/hooks";
 import { kes } from "../lib/money";
-import { LEADERSHIP, allowed } from "../lib/permissions";
+import { FEE_STRUCTURE, LEADERSHIP, allowed } from "../lib/permissions";
 import type {
   BalanceRow,
   FeeApplies,
@@ -29,6 +29,8 @@ const today = () => new Date().toISOString().slice(0, 10);
 export function Fees() {
   const { user } = useAuth();
   const canLead = allowed(user?.role, LEADERSHIP);
+  // The bursar keeps the fee structure; waivers and voiding a receipt stay with leadership.
+  const canStructure = allowed(user?.role, FEE_STRUCTURE);
   const setup = useSetup();
   const [tab, setTab] = useState<Tab>("overview");
   const [termId, setTermId] = useState("");
@@ -77,7 +79,7 @@ export function Fees() {
       {termId && tab === "overview" && <Overview termId={termId} />}
       {termId && tab === "balances" && <Balances termId={termId} onOpen={openLearner} />}
       {termId && tab === "learner" && <Learner termId={termId} canLead={canLead} focus={focus} school={setup.data?.school} />}
-      {termId && tab === "structure" && <Structure termId={termId} terms={terms} canLead={canLead} />}
+      {termId && tab === "structure" && <Structure termId={termId} terms={terms} canLead={canStructure} />}
     </>
   );
 }
