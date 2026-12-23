@@ -458,3 +458,5 @@ ul.picklist li { padding: 4px 12px; }
 .pill.pill-muted { background: var(--line-2); color: var(--muted); }
 .subpanel { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 @media print { .bell { display: none !important; } }
+
+.sms-sample { margin: 8px 0; padding: 10px 14px; border-left: 3px solid var(--brand); background: var(--brand-soft); border-radius: 0 8px 8px 0; font-size: 14px; }

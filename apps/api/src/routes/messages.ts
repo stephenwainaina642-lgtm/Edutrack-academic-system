@@ -194,6 +194,7 @@ messagesRouter.post(
             error: outcome.error ?? null,
             providerRef: outcome.providerRef ?? null,
             sentById: userId,
+            purpose: "RESULTS",
           },
         });
         if (outcome.status === "SENT") counts.sent++;
@@ -225,7 +226,8 @@ messagesRouter.get(
     if (!schoolId) return;
     const examId = typeof req.query.examId === "string" && req.query.examId ? req.query.examId : undefined;
     const logs = await prisma.messageLog.findMany({
-      where: { schoolId, ...(examId ? { examId } : {}) },
+      // Fee reminders carry balances, so they are shown only to the people who handle fees, never in this list.
+      where: { schoolId, ...(examId ? { examId } : {}), OR: [{ purpose: null }, { purpose: { not: "FEE_REMINDER" } }] },
       orderBy: { createdAt: "desc" },
       take: 200,
       include: { student: { select: { firstName: true, lastName: true, admissionNumber: true } } },

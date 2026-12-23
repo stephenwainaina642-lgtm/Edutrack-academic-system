@@ -6,6 +6,8 @@ import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf } from "../middleware/auth.js";
 import { FEE_OFFICE, FEE_STRUCTURE, LEADERSHIP } from "../services/permissions.js";
 import { schoolBalances } from "../services/feeBalances.js";
+import { REMINDER_MAX_NOTE, REMINDER_MAX_PER_SEND, planFeeReminders, smsLength } from "../services/feeReminders.js";
+import { sendSms, smsConfigured } from "../services/messaging.js";
 import {
   amountProblem,
   formatReceiptNo,
@@ -448,5 +450,176 @@ feesRouter.post(
     });
     await audit({ schoolId, userId: req.user!.id, action: "fees.adjustment", entity: "FeeAdjustment", entityId: adj.id, metadata: { amount: b.amount, reason: b.reason } });
     res.status(201).json({ id: adj.id });
+  }),
+);
+
+// ---- Reminders to guardians -------------------------------------------------------------------------------
+
+const reminderBody = z.object({
+  termId: z.string().min(1),
+  streamId: z.string().optional(),
+  classLevelId: z.string().optional(),
+  minBalance: z.number().int().min(1).max(10_000_000).default(1),
+  remindAfterDays: z.number().int().min(0).max(90).default(7),
+  note: z.string().max(400).optional(),
+  studentIds: z.array(z.string()).max(2000).optional(),
+});
+
+async function reminderPlan(schoolId: string, input: z.infer<typeof reminderBody>) {
+  const [school, term, rows, optOuts] = await Promise.all([
+    prisma.school.findUnique({ where: { id: schoolId }, select: { name: true } }),
+    prisma.term.findFirst({ where: { id: input.termId, academicYear: { schoolId } }, include: { academicYear: true } }),
+    schoolBalances(schoolId, input.termId, { streamId: input.streamId, classLevelId: input.classLevelId }),
+    prisma.guardianOptOut.findMany({ where: { schoolId }, select: { phone: true } }),
+  ]);
+  if (!school || !term || !rows) return null;
+
+  const owingIds = rows.filter((r) => r.balance >= input.minBalance).map((r) => r.studentId);
+  const recent = owingIds.length
+    ? await prisma.messageLog.findMany({
+        where: { schoolId, purpose: "FEE_REMINDER", status: "SENT", studentId: { in: owingIds } },
+        orderBy: { createdAt: "desc" },
+        select: { studentId: true, createdAt: true },
+      })
+    : [];
+  const lastReminded = new Map<string, Date>();
+  for (const m of recent) if (!lastReminded.has(m.studentId)) lastReminded.set(m.studentId, m.createdAt);
+
+  const plan = planFeeReminders({
+    rows,
+    school: school.name,
+    term: `${term.name} ${term.academicYear.name}`,
+    note: input.note,
+    minBalance: input.minBalance,
+    remindAfterDays: input.remindAfterDays,
+    lastReminded,
+    optedOut: new Set<string>(optOuts.map((o: { phone: string }) => o.phone)),
+    onlyIds: input.studentIds ? new Set(input.studentIds) : null,
+  });
+  return { ...plan, owing: owingIds.length };
+}
+
+/** Reminders are messages to guardians, so they follow the school's guardian-messaging switch as well as the fees one. */
+const messagingOn = (req: { disabledModules?: string[] }) => !(req.disabledModules ?? []).includes("guardian_messages");
+const MESSAGING_OFF = "Messaging guardians is not part of your school's plan. Contact EduTrack to add it.";
+
+feesRouter.post(
+  "/reminders/preview",
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    if (!messagingOn(req)) return res.status(403).json({ error: MESSAGING_OFF, code: "MODULE_DISABLED" });
+    const input = reminderBody.parse(req.body);
+    const plan = await reminderPlan(schoolId, input);
+    if (!plan) return res.status(404).json({ error: "Term not found" });
+    const sample = plan.items[0]?.body ?? "";
+    const length = smsLength(sample);
+    res.json({
+      live: smsConfigured(),
+      owing: plan.owing,
+      willSend: plan.items.length,
+      segmentsEach: length.segments,
+      unicode: length.unicode,
+      maxNote: REMINDER_MAX_NOTE,
+      tooMany: plan.items.length > REMINDER_MAX_PER_SEND,
+      limit: REMINDER_MAX_PER_SEND,
+      skippedCount: plan.skipped.length,
+      skipped: plan.skipped.slice(0, 100),
+      samples: plan.items.slice(0, 3).map((i) => ({ name: i.name, className: i.className, to: i.to, balance: i.balance, body: i.body })),
+    });
+  }),
+);
+
+// One send at a time per school, so a double click cannot message the same guardians twice.
+const sending = new Set<string>();
+
+feesRouter.post(
+  "/reminders/send",
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const userId = req.user!.id;
+    if (!messagingOn(req)) return res.status(403).json({ error: MESSAGING_OFF, code: "MODULE_DISABLED" });
+    const input = reminderBody.parse(req.body);
+    if (sending.has(schoolId)) return res.status(409).json({ error: "Reminders are already being sent. Wait for them to finish." });
+    sending.add(schoolId);
+    try {
+      const plan = await reminderPlan(schoolId, input);
+      if (!plan) return res.status(404).json({ error: "Term not found" });
+      if (plan.items.length === 0) return res.status(400).json({ error: "There is nobody to remind with these settings." });
+      if (plan.items.length > REMINDER_MAX_PER_SEND) {
+        return res.status(400).json({ error: `That would send ${plan.items.length} reminders. Send one class at a time (limit ${REMINDER_MAX_PER_SEND}).` });
+      }
+
+      const counts = { sent: 0, failed: 0, dryRun: 0 };
+      const failures: { name: string; error: string }[] = [];
+      const queue = [...plan.items];
+      const worker = async () => {
+        for (let item = queue.shift(); item; item = queue.shift()) {
+          const outcome = await sendSms(item.to, item.body);
+          await prisma.messageLog.create({
+            data: {
+              schoolId,
+              studentId: item.studentId,
+              channel: "SMS",
+              recipient: item.to,
+              body: item.body,
+              status: outcome.status,
+              deliveryStatus: outcome.status === "SENT" ? "PENDING" : null,
+              error: outcome.error ?? null,
+              providerRef: outcome.providerRef ?? null,
+              sentById: userId,
+              purpose: "FEE_REMINDER",
+            },
+          });
+          if (outcome.status === "SENT") counts.sent++;
+          else if (outcome.status === "DRY_RUN") counts.dryRun++;
+          else {
+            counts.failed++;
+            failures.push({ name: item.name, error: outcome.error ?? "Unknown error" });
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: 5 }, worker));
+
+      await audit({
+        schoolId,
+        userId,
+        action: "fees.reminders.send",
+        entity: "Term",
+        entityId: input.termId,
+        metadata: { ...counts, skipped: plan.skipped.length },
+      });
+      res.json({ ...counts, skipped: plan.skipped.length, failures: failures.slice(0, 50) });
+    } finally {
+      sending.delete(schoolId);
+    }
+  }),
+);
+
+feesRouter.get(
+  "/reminders/history",
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const logs = await prisma.messageLog.findMany({
+      where: { schoolId, purpose: "FEE_REMINDER" },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      include: { student: { select: { firstName: true, lastName: true, admissionNumber: true } } },
+    });
+    res.json({
+      reminders: logs.map((l) => ({
+        id: l.id,
+        createdAt: l.createdAt,
+        recipient: l.recipient,
+        status: l.status,
+        deliveryStatus: l.deliveryStatus,
+        deliveryError: l.deliveryError,
+        error: l.error,
+        learner: `${l.student.firstName} ${l.student.lastName}`,
+        admissionNumber: l.student.admissionNumber,
+      })),
+    });
   }),
 );

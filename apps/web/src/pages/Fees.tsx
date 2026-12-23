@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import { FeeReminders } from "../components/FeeReminders";
 import { Empty, Field, Notice, Tabs, Tile, plural } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { downloadCsv, safeFilename } from "../lib/download";
 import { errorMessage, useFetch, useSetup } from "../lib/hooks";
+import { moduleOn } from "../lib/modules";
 import { kes } from "../lib/money";
 import { FEE_STRUCTURE, LEADERSHIP, allowed } from "../lib/permissions";
 import type {
@@ -18,7 +20,7 @@ import type {
   StudentListItem,
 } from "../lib/types";
 
-type Tab = "overview" | "balances" | "learner" | "structure";
+type Tab = "overview" | "balances" | "learner" | "reminders" | "structure";
 type Msg = { kind: "ok" | "error"; text: string } | null;
 
 const METHOD: Record<PayMethod, string> = { CASH: "Cash", MPESA: "M-Pesa", BANK: "Bank", CHEQUE: "Cheque", OTHER: "Other" };
@@ -69,6 +71,7 @@ export function Fees() {
           { id: "overview", label: "Overview" },
           { id: "balances", label: "Balances" },
           { id: "learner", label: "Learner account" },
+          ...(moduleOn(user, "guardian_messages") ? [{ id: "reminders" as const, label: "Reminders" }] : []),
           { id: "structure", label: "Fee structure" },
         ]}
         value={tab}
@@ -79,6 +82,7 @@ export function Fees() {
       {termId && tab === "overview" && <Overview termId={termId} />}
       {termId && tab === "balances" && <Balances termId={termId} onOpen={openLearner} />}
       {termId && tab === "learner" && <Learner termId={termId} canLead={canLead} focus={focus} school={setup.data?.school} />}
+      {termId && tab === "reminders" && <FeeReminders termId={termId} />}
       {termId && tab === "structure" && <Structure termId={termId} terms={terms} canLead={canStructure} />}
     </>
   );

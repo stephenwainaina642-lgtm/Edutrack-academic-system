@@ -588,6 +588,8 @@ model MessageLog {
   providerRef String?
   sentById    String?
   createdAt   DateTime       @default(now())
+  /// What the message was for: RESULTS or FEE_REMINDER. Empty on messages sent before this was recorded.
+  purpose     String?
 
   // Filled in when the phone network reports back (SMS only).
   deliveryStatus DeliveryStatus?
@@ -595,7 +597,7 @@ model MessageLog {
   deliveryError  String?
 
   @@index([schoolId, examId])
-  @@index([studentId])
+  @@index([studentId, purpose])
   @@index([providerRef])
 }
 
