@@ -61,6 +61,12 @@ export const MODULES: ModuleDef[] = [
     paths: [/^\/api\/timetable(\/|$|\?)/],
   },
   {
+    id: "fees",
+    label: "School fees",
+    description: "Fee structure per term, payments with numbered receipts, balances and arrears, waivers, statements and a defaulters list.",
+    paths: [/^\/api\/fees(\/|$|\?)/],
+  },
+  {
     id: "promotion",
     label: "Year-end promotion",
     description: "Move learners to the next class at the end of the year.",

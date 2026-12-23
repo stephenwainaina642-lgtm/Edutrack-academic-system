@@ -20,6 +20,8 @@ describe("module catalogue", () => {
     expect(moduleForPath("/api/assistant/chat")?.id).toBe("assistant");
     expect(moduleForPath("/api/timetable/stream/abc")?.id).toBe("timetable");
     expect(moduleForPath("/api/timetable")?.id).toBe("timetable");
+    expect(moduleForPath("/api/fees/payments")?.id).toBe("fees");
+    expect(moduleForPath("/api/fees/learner/abc")?.id).toBe("fees");
   });
 
   it("never gates the core product", () => {

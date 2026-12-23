@@ -6,6 +6,7 @@ import { AcceptInvite } from "./pages/AcceptInvite";
 import { ClassAnalysis } from "./pages/ClassAnalysis";
 import { ClassRecords } from "./pages/ClassRecords";
 import { Timetable } from "./pages/Timetable";
+import { Fees } from "./pages/Fees";
 import { Classes } from "./pages/Classes";
 import { Dashboard } from "./pages/Dashboard";
 import { Exams } from "./pages/Exams";
@@ -63,6 +64,7 @@ export function App() {
         <Route path="report-forms" element={<ReportForms />} />
         <Route path="class-records" element={<ClassRecords />} />
         <Route path="timetable" element={<Timetable />} />
+        <Route path="fees" element={<Fees />} />
         <Route path="classes" element={<Classes />} />
         <Route path="staff" element={<Staff />} />
         <Route path="promotion" element={<Promotion />} />

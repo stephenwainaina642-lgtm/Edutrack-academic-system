@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { roleLabel, useAuth, type Role } from "../lib/auth";
 import { schoolTypeLabel } from "../lib/schoolTypes";
-import { ACADEMIC_OFFICE, LEADERSHIP, LEARNER_ADMIN, MARK_ENTRY, RECORD_KEEPERS, RESULT_VIEWERS } from "../lib/permissions";
+import { ACADEMIC_OFFICE, FEE_OFFICE, LEADERSHIP, LEARNER_ADMIN, MARK_ENTRY, RECORD_KEEPERS, RESULT_VIEWERS } from "../lib/permissions";
 import { moduleOn, type ModuleId } from "../lib/modules";
 import { Icon } from "./Icon";
 
@@ -43,6 +43,7 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
     label: "School",
     items: [
       { to: "/timetable", label: "Timetable", icon: "layers", module: "timetable" },
+      { to: "/fees", label: "School fees", icon: "award", roles: FEE_OFFICE, module: "fees" },
       { to: "/reports", label: "Teacher reports", icon: "file", module: "teacher_reports" },
       { to: "/staff", label: "Staff and invitations", icon: "users", roles: LEADERSHIP },
       { to: "/classes", label: "Classes and teachers", icon: "school", roles: LEADERSHIP },

@@ -12,6 +12,7 @@ import { authRouter } from "./routes/auth.js";
 import { dashboardRouter } from "./routes/dashboard.js";
 import { inviteAdminRouter, publicInviteRouter } from "./routes/invites.js";
 import { examsRouter } from "./routes/exams.js";
+import { feesRouter } from "./routes/fees.js";
 import { formsRouter } from "./routes/forms.js";
 import { platformRouter } from "./routes/platform.js";
 import { marksRouter } from "./routes/marks.js";
@@ -44,6 +45,7 @@ export function createApp() {
   app.use("/api/messages", messagesRouter);
   app.use("/api/assistant", assistantRouter);
   app.use("/api/timetable", timetableRouter);
+  app.use("/api/fees", feesRouter);
   app.use("/api/platform", platformRouter);
 
   app.use(errorHandler);

@@ -484,3 +484,79 @@ export interface TimetableGenerateResult {
   placed: number;
   unplaced: { streamId: string; subjectId: string; teacherId: string; missing: number; cls?: string; subject?: string; teacher?: string }[];
 }
+
+// ---- Fees ----
+export type FeeStatus = "PAID" | "PART" | "UNPAID" | "OVERPAID" | "NO_FEES";
+export type FeeApplies = "ALL" | "BOARDERS" | "DAY_SCHOLARS";
+export type PayMethod = "CASH" | "MPESA" | "BANK" | "CHEQUE" | "OTHER";
+export interface FeeItem {
+  id: string;
+  termId: string;
+  classLevelId: string | null;
+  classLevel: { id: string; name: string } | null;
+  name: string;
+  amount: number;
+  appliesTo: FeeApplies;
+}
+export interface BalanceRow {
+  studentId: string;
+  admissionNumber: string;
+  name: string;
+  className: string;
+  streamId: string;
+  guardianName: string | null;
+  guardianPhone: string | null;
+  residence: string | null;
+  charged: number;
+  adjustments: number;
+  paid: number;
+  termBalance: number;
+  balance: number;
+  status: FeeStatus;
+}
+export interface FeeSummary {
+  expected: number;
+  collected: number;
+  outstanding: number;
+  collectionRate: number | null;
+  learners: number;
+  owing: number;
+  byClass: { className: string; expected: number; collected: number; outstanding: number; learners: number; owing: number }[];
+  byMethod: { method: PayMethod; amount: number; count: number }[];
+  recent: { id: string; receiptNo: string; amount: number; method: PayMethod; paidAt: string; learner: string }[];
+}
+export interface FeeLearner {
+  student: { id: string; admissionNumber: string; name: string; className: string; residence: string | null; guardianName: string | null; guardianPhone: string | null };
+  statement: { termId: string; term: string; charged: number; adjustments: number; paid: number; balance: number; cumulative: number }[];
+  payments: {
+    id: string;
+    termId: string;
+    receiptNo: string;
+    amount: number;
+    method: PayMethod;
+    reference: string | null;
+    paidAt: string;
+    note: string | null;
+    voidedAt: string | null;
+    voidReason: string | null;
+    recordedBy: string;
+  }[];
+  adjustments: { id: string; termId: string; amount: number; reason: string; createdAt: string; createdBy: string }[];
+}
+export interface FeeReceipt {
+  receiptNo: string;
+  school: string;
+  county: string | null;
+  learner: string;
+  admissionNumber: string;
+  className: string;
+  guardianName: string | null;
+  term: string;
+  amount: number;
+  method: PayMethod;
+  reference: string | null;
+  paidAt: string;
+  recordedBy: string;
+  voided: boolean;
+  balanceAfter: number | null;
+}
