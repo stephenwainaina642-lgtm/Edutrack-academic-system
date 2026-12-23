@@ -67,6 +67,12 @@ export const MODULES: ModuleDef[] = [
     paths: [/^\/api\/fees(\/|$|\?)/],
   },
   {
+    id: "boarding",
+    label: "Boarding",
+    description: "Dormitories and beds, placing boarders with boys and girls kept apart, and exeat requests with approval and overdue returns.",
+    paths: [/^\/api\/boarding(\/|$|\?)/],
+  },
+  {
     id: "promotion",
     label: "Year-end promotion",
     description: "Move learners to the next class at the end of the year.",

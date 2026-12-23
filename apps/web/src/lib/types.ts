@@ -560,3 +560,46 @@ export interface FeeReceipt {
   voided: boolean;
   balanceAfter: number | null;
 }
+
+// ---- Boarding ----
+export type DormGender = "BOYS" | "GIRLS" | "MIXED";
+export type ExeatStatus = "PENDING" | "APPROVED" | "REJECTED" | "OUT" | "RETURNED" | "CANCELLED";
+export interface BoardingLearner {
+  id: string;
+  admissionNumber: string;
+  firstName: string;
+  lastName: string;
+  gender: string | null;
+  stream: { name: string; classLevel: { name: string } };
+}
+export interface Dormitory {
+  id: string;
+  name: string;
+  gender: DormGender;
+  capacity: number;
+  active: boolean;
+  occupied: number;
+}
+export interface Boarder extends BoardingLearner {
+  placement: { id: string; bed: string | null; since: string; dormitory: { id: string; name: string } } | null;
+}
+export interface Exeat {
+  id: string;
+  reason: string;
+  leaveAt: string;
+  returnBy: string;
+  returnedAt: string | null;
+  status: ExeatStatus;
+  overdue: boolean;
+  approvedBy: string | null;
+  student: BoardingLearner;
+}
+export interface BoardingSummary {
+  boarders: number;
+  placed: number;
+  unplaced: number;
+  beds: number;
+  dormitories: { id: string; name: string; gender: DormGender; capacity: number; occupied: number }[];
+  pendingExeats: number;
+  out: { id: string; returnBy: string; overdue: boolean; student: BoardingLearner }[];
+}

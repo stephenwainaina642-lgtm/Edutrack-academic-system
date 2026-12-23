@@ -22,6 +22,9 @@ export const REPORT_REVIEWERS: Role[] = [...LEADERSHIP, "DIRECTOR_OF_STUDIES"];
 /** Who handles school fees: leadership and the registrar. Waivers and voiding stay with leadership. */
 export const FEE_OFFICE: Role[] = [...LEADERSHIP, "REGISTRAR"];
 
+/** Who runs boarding: leadership and the registrar. Approving an exeat stays with leadership. */
+export const BOARDING_OFFICE: Role[] = [...LEADERSHIP, "REGISTRAR"];
+
 /** Roles that can create other administrator accounts. A deputy cannot promote anyone to their own level or above. */
 export const ACCOUNT_OWNERS: Role[] = ["SCHOOL_ADMIN", "PRINCIPAL"];
 export const PRIVILEGED_ROLES: Role[] = ["SCHOOL_ADMIN", "PRINCIPAL"];

@@ -22,6 +22,8 @@ describe("module catalogue", () => {
     expect(moduleForPath("/api/timetable")?.id).toBe("timetable");
     expect(moduleForPath("/api/fees/payments")?.id).toBe("fees");
     expect(moduleForPath("/api/fees/learner/abc")?.id).toBe("fees");
+    expect(moduleForPath("/api/boarding/exeats/abc/action")?.id).toBe("boarding");
+    expect(moduleForPath("/api/boarding")?.id).toBe("boarding");
   });
 
   it("never gates the core product", () => {

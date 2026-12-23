@@ -5,6 +5,7 @@ import { config } from "./config.js";
 import { authenticate } from "./middleware/auth.js";
 import { moduleGate } from "./middleware/modules.js";
 import { analyticsRouter } from "./routes/analytics.js";
+import { boardingRouter } from "./routes/boarding.js";
 import { assistantRouter } from "./routes/assistant.js";
 import { setupRouter } from "./routes/setup.js";
 import { errorHandler } from "./middleware/error.js";
@@ -46,6 +47,7 @@ export function createApp() {
   app.use("/api/assistant", assistantRouter);
   app.use("/api/timetable", timetableRouter);
   app.use("/api/fees", feesRouter);
+  app.use("/api/boarding", boardingRouter);
   app.use("/api/platform", platformRouter);
 
   app.use(errorHandler);

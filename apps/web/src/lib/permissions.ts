@@ -12,6 +12,8 @@ export const MARK_ENTRY: Role[] = [...ACADEMIC_OFFICE, "HOD", "TEACHER"];
 export const RESULT_VIEWERS: Role[] = [...ACADEMIC_OFFICE, "HOD", "TEACHER"];
 /** Who handles school fees. Waivers, voiding and the fee structure stay with leadership. */
 export const FEE_OFFICE: Role[] = [...LEADERSHIP, "REGISTRAR"];
+/** Who runs boarding. Approving an exeat stays with leadership. */
+export const BOARDING_OFFICE: Role[] = [...LEADERSHIP, "REGISTRAR"];
 /** Class teachers and leadership keep attendance and comments. */
 export const RECORD_KEEPERS: Role[] = [...LEADERSHIP, "DIRECTOR_OF_STUDIES", "HOD", "TEACHER"];
 

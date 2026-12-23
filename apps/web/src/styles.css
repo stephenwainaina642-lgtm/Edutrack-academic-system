@@ -435,3 +435,5 @@ table.timetable tr.break-row td { background: var(--line-2); color: var(--muted)
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 10px 0 14px; }
 ul.picklist { list-style: none; margin: 0 0 12px; padding: 4px 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; max-width: 460px; }
 ul.picklist li { padding: 4px 12px; }
+
+.late { color: var(--red); }
