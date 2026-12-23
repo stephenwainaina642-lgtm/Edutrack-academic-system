@@ -437,3 +437,24 @@ ul.picklist { list-style: none; margin: 0 0 12px; padding: 4px 0; border: 1px so
 ul.picklist li { padding: 4px 12px; }
 
 .late { color: var(--red); }
+
+/* ---- Notifications bell and list ---- */
+.bell { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; color: var(--ink-2); }
+.bell:hover { background: var(--brand-soft); }
+.bell:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.bell-count { position: absolute; top: 1px; right: 0; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--danger, #b42318); color: #fff; font-size: 11px; font-weight: 600; line-height: 17px; text-align: center; }
+.notice-list { list-style: none; margin: 0; padding: 0; }
+.notice-list li { border-bottom: 1px solid var(--line); }
+.notice-list li:last-child { border-bottom: 0; }
+.notice-row { display: flex; align-items: baseline; gap: 12px; width: 100%; padding: 14px 4px; background: none; border: 0; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.notice-row:hover { background: var(--brand-soft); }
+.notice-dot { width: 8px; height: 8px; border-radius: 50%; background: transparent; flex: none; }
+.notice-list li.unread .notice-dot { background: var(--brand); }
+.notice-list li.unread .notice-text { font-weight: 600; }
+.notice-text { flex: 1; }
+.pill.pill-ok { background: #e6f4ec; color: #067647; border-color: #bfdfcc; }
+.pill.pill-warn { background: var(--amber-soft); color: var(--amber); border-color: #f0d9a2; }
+.pill.pill-bad { background: #fde8e6; color: var(--danger); border-color: #f4c7c2; }
+.pill.pill-muted { background: var(--line-2); color: var(--muted); }
+.subpanel { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+@media print { .bell { display: none !important; } }

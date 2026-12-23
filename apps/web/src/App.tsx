@@ -15,6 +15,7 @@ import { Insights } from "./pages/Insights";
 import { Assistant } from "./pages/Assistant";
 import { Login } from "./pages/Login";
 import { Marks } from "./pages/Marks";
+import { Notifications } from "./pages/Notifications";
 import { Platform } from "./pages/Platform";
 import { Promotion } from "./pages/Promotion";
 import { ReportForms } from "./pages/ReportForms";
@@ -75,6 +76,7 @@ export function App() {
         <Route path="students" element={<Students />} />
         <Route path="setup" element={<Setup />} />
         <Route path="reports" element={<Reports />} />
+        <Route path="notifications" element={<Notifications />} />
         <Route path="account" element={<Account />} />
         <Route path="platform" element={<Navigate to="/" replace />} />
         <Route path="*" element={<p className="empty">Page not found.</p>} />

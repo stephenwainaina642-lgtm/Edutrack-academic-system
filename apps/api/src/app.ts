@@ -18,6 +18,8 @@ import { formsRouter } from "./routes/forms.js";
 import { platformRouter } from "./routes/platform.js";
 import { marksRouter } from "./routes/marks.js";
 import { messagesRouter } from "./routes/messages.js";
+import { notificationsRouter } from "./routes/notifications.js";
+import { webhooksRouter } from "./routes/webhooks.js";
 import { reportsRouter } from "./routes/reports.js";
 import { studentsRouter } from "./routes/students.js";
 import { timetableRouter } from "./routes/timetable.js";
@@ -27,10 +29,13 @@ export function createApp() {
   app.use(helmet());
   app.use(cors({ origin: config.corsOrigin }));
   app.use(express.json({ limit: "2mb" }));
+  // Africa's Talking delivery reports arrive as a small form post.
+  app.use(express.urlencoded({ extended: false, limit: "20kb" }));
 
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
   app.use("/api/auth", authRouter);
   app.use("/api/invite", publicInviteRouter);
+  app.use("/api/webhooks", webhooksRouter);
 
   app.use("/api", authenticate);
   app.use("/api", moduleGate);
@@ -44,6 +49,7 @@ export function createApp() {
   app.use("/api/invites", inviteAdminRouter);
   app.use("/api/analytics", analyticsRouter);
   app.use("/api/messages", messagesRouter);
+  app.use("/api/notifications", notificationsRouter);
   app.use("/api/assistant", assistantRouter);
   app.use("/api/timetable", timetableRouter);
   app.use("/api/fees", feesRouter);

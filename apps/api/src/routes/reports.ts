@@ -64,7 +64,7 @@ reportsRouter.post(
       select: { id: true },
     });
     await prisma.notification.createMany({
-      data: reviewers.map((r) => ({ schoolId, userId: r.id, message: `New teacher report submitted: ${report.title}` })),
+      data: reviewers.map((r) => ({ schoolId, userId: r.id, message: `New teacher report submitted: ${report.title}`, link: "/reports" })),
     });
     await audit({ schoolId, userId: req.user!.id, action: "report.submit", entity: "TeacherReport", entityId: report.id });
     res.json({ report: updated });
@@ -97,6 +97,7 @@ reportsRouter.post(
         schoolId,
         userId: report.authorId,
         message: `Your report "${report.title}" was ${decision.toLowerCase()}`,
+        link: "/reports",
       },
     });
     await audit({

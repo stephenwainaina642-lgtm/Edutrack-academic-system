@@ -22,6 +22,8 @@ export const config = {
     atApiKey: process.env.AT_API_KEY ?? "",
     atSenderId: process.env.AT_SENDER_ID ?? "",
     atSandbox: (process.env.AT_USERNAME ?? "") === "sandbox",
+    // Shared secret in the delivery-report URL. Without it the callback is switched off.
+    atWebhookSecret: process.env.AT_WEBHOOK_SECRET ?? "",
     smtpHost: process.env.SMTP_HOST ?? "",
     smtpPort: Number(process.env.SMTP_PORT ?? 587),
     smtpUser: process.env.SMTP_USER ?? "",

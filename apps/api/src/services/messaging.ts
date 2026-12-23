@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createTransport } from "nodemailer";
 import { config } from "../config.js";
 
@@ -101,6 +102,37 @@ export function parseAfricasTalking(json: unknown): SendOutcome {
   const code = Number(r.statusCode);
   if (code >= 100 && code <= 102) return { status: "SENT", providerRef: typeof r.messageId === "string" ? r.messageId : undefined };
   return { status: "FAILED", error: typeof r.status === "string" ? r.status : `Provider status ${code}` };
+}
+
+export type DeliveryState = "PENDING" | "DELIVERED" | "FAILED";
+export interface DeliveryReport {
+  providerRef: string;
+  state: DeliveryState;
+  error: string | null;
+}
+
+/**
+ * Reads the report Africa's Talking posts when the phone network answers. "Success" is the only
+ * delivered state; "Sent", "Submitted" and "Buffered" mean it is still on its way; anything else
+ * (Failed, Rejected, ...) is a failure. Returns null for a body that is not a delivery report.
+ */
+export function parseDeliveryReport(body: unknown): DeliveryReport | null {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const id = typeof b.id === "string" ? b.id.trim() : "";
+  const status = typeof b.status === "string" ? b.status.trim().toLowerCase() : "";
+  if (!id || !status || id.length > 100) return null;
+  if (status === "success") return { providerRef: id, state: "DELIVERED", error: null };
+  if (status === "sent" || status === "submitted" || status === "buffered") return { providerRef: id, state: "PENDING", error: null };
+  const reason = typeof b.failureReason === "string" && b.failureReason.trim() ? b.failureReason.trim().slice(0, 200) : null;
+  return { providerRef: id, state: "FAILED", error: reason ?? `Network reported ${status}` };
+}
+
+/** Constant-time comparison for the callback secret. */
+export function secretMatches(given: unknown, expected: string): boolean {
+  if (!expected || typeof given !== "string") return false;
+  const a = createHash("sha256").update(given).digest();
+  const b = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(a, b);
 }
 
 // ---- Delivery -----------------------------------------------------------------------------------------

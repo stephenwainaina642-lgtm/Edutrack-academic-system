@@ -4,6 +4,7 @@ import { prisma } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf } from "../middleware/auth.js";
+import { phoneOptedOut } from "../services/optOut.js";
 import { computeExamResults } from "../services/results.js";
 import {
   buildResultsEmail,
@@ -16,7 +17,7 @@ import {
   smsConfigured,
   type ResultMessageInput,
 } from "../services/messaging.js";
-import { ACADEMIC_OFFICE } from "../services/permissions.js";
+import { ACADEMIC_OFFICE, LEADERSHIP } from "../services/permissions.js";
 
 export const messagesRouter = Router();
 
@@ -49,8 +50,9 @@ async function buildPlan(schoolId: string, input: z.infer<typeof bodySchema>) {
     return { error: { code: 409, message: "Results can only be sent to guardians once the exam is published" } } as const;
   }
 
-  const [school, contacts] = await Promise.all([
+  const [school, optOuts, contacts] = await Promise.all([
     prisma.school.findUnique({ where: { id: schoolId }, select: { name: true } }),
+    input.channel === "SMS" ? prisma.guardianOptOut.findMany({ where: { schoolId }, select: { phone: true } }) : Promise.resolve([] as { phone: string }[]),
     prisma.student.findMany({
       where: { id: { in: data.results.map((r) => r.studentId) } },
       select: { id: true, guardianPhone: true, guardianEmail: true },
@@ -58,6 +60,7 @@ async function buildPlan(schoolId: string, input: z.infer<typeof bodySchema>) {
   ]);
   const contactOf = new Map(contacts.map((c) => [c.id, c]));
   const only = input.studentIds ? new Set(input.studentIds) : null;
+  const stopped = new Set<string>(optOuts.map((o: { phone: string }) => o.phone));
   const rankedCount = data.results.filter((r) => r.rank !== null).length;
   const cbc = data.exam.curriculum === "CBC_CBE";
 
@@ -76,6 +79,10 @@ async function buildPlan(schoolId: string, input: z.infer<typeof bodySchema>) {
       to = normalizeKenyanPhone(c?.guardianPhone);
       if (!to) {
         skipped.push({ studentId: r.studentId, name: r.name, reason: c?.guardianPhone ? "Guardian phone number is not valid" : "No guardian phone number" });
+        continue;
+      }
+      if (phoneOptedOut(to, stopped)) {
+        skipped.push({ studentId: r.studentId, name: r.name, reason: "Guardian asked not to receive SMS" });
         continue;
       }
     } else {
@@ -182,6 +189,8 @@ messagesRouter.post(
             recipient: item.to,
             body: item.body,
             status: outcome.status,
+            // Only a real SMS the provider accepted has a network answer to wait for.
+            deliveryStatus: input.channel === "SMS" && outcome.status === "SENT" ? "PENDING" : null,
             error: outcome.error ?? null,
             providerRef: outcome.providerRef ?? null,
             sentById: userId,
@@ -229,9 +238,59 @@ messagesRouter.get(
         recipient: l.recipient,
         status: l.status,
         error: l.error,
+        deliveryStatus: l.deliveryStatus,
+        deliveredAt: l.deliveredAt,
+        deliveryError: l.deliveryError,
         learner: `${l.student.firstName} ${l.student.lastName}`,
         admissionNumber: l.student.admissionNumber,
       })),
     });
+  }),
+);
+
+// ---- Guardians who asked to stop receiving SMS ------------------------------------------------
+
+messagesRouter.get(
+  "/opt-outs",
+  requireRole(...LEADERSHIP),
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const items = await prisma.guardianOptOut.findMany({ where: { schoolId }, orderBy: { createdAt: "desc" }, take: 500 });
+    res.json({ optOuts: items.map((o) => ({ id: o.id, phone: o.phone, note: o.note, createdAt: o.createdAt })) });
+  }),
+);
+
+const optOutSchema = z.object({ phone: z.string().min(1).max(30), note: z.string().trim().max(200).optional() });
+
+messagesRouter.post(
+  "/opt-outs",
+  requireRole(...LEADERSHIP),
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const input = optOutSchema.parse(req.body);
+    const phone = normalizeKenyanPhone(input.phone);
+    if (!phone) return res.status(400).json({ error: "Enter a valid Kenyan phone number, such as 0712 345 678" });
+    const item = await prisma.guardianOptOut.upsert({
+      where: { schoolId_phone: { schoolId, phone } },
+      create: { schoolId, phone, note: input.note || null },
+      update: { note: input.note || null },
+    });
+    await audit({ schoolId, userId: req.user!.id, action: "messages.opt_out_add", entity: "GuardianOptOut", entityId: item.id });
+    res.status(201).json({ optOut: { id: item.id, phone: item.phone, note: item.note, createdAt: item.createdAt } });
+  }),
+);
+
+messagesRouter.delete(
+  "/opt-outs/:id",
+  requireRole(...LEADERSHIP),
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const { count } = await prisma.guardianOptOut.deleteMany({ where: { id: req.params.id, schoolId } });
+    if (!count) return res.status(404).json({ error: "Not found" });
+    await audit({ schoolId, userId: req.user!.id, action: "messages.opt_out_remove", entity: "GuardianOptOut", entityId: req.params.id });
+    res.json({ ok: true });
   }),
 );

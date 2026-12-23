@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { errorMessage, useFetch } from "../lib/hooks";
+import { deliveryView } from "../lib/notifications";
+import { LEADERSHIP } from "../lib/permissions";
 import { Notice } from "./ui";
 
 type Channel = "SMS" | "EMAIL";
@@ -25,10 +28,9 @@ interface SendResult {
 }
 
 interface History {
-  messages: { id: string; createdAt: string; channel: Channel; recipient: string; status: string; error: string | null; learner: string; admissionNumber: string }[];
+  messages: { id: string; createdAt: string; channel: Channel; recipient: string; status: string; error: string | null; deliveryStatus: string | null; deliveredAt: string | null; deliveryError: string | null; learner: string; admissionNumber: string }[];
 }
 
-const STATUS_LABEL: Record<string, string> = { SENT: "Sent", FAILED: "Failed", DRY_RUN: "Recorded only" };
 
 export function GuardianMessages({ examId, streamId, className }: { examId: string; streamId: string; className: string }) {
   const [channel, setChannel] = useState<Channel>("SMS");
@@ -39,6 +41,9 @@ export function GuardianMessages({ examId, streamId, className }: { examId: stri
   const [resend, setResend] = useState(false);
   const [result, setResult] = useState<SendResult | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [showOptOuts, setShowOptOuts] = useState(false);
+  const { user } = useAuth();
+  const canManageOptOuts = !!user && (LEADERSHIP as readonly string[]).includes(user.role);
   const history = useFetch<History>(showHistory ? `/messages?examId=${examId}` : null);
 
   const body = { examId, channel, ...(streamId ? { streamId } : {}) };
@@ -142,6 +147,11 @@ export function GuardianMessages({ examId, streamId, className }: { examId: stri
             <button className="ghost" onClick={() => setShowHistory((v) => !v)}>
               {showHistory ? "Hide history" : "Message history"}
             </button>
+            {canManageOptOuts && channel === "SMS" && (
+              <button className="ghost" onClick={() => setShowOptOuts((v) => !v)}>
+                {showOptOuts ? "Hide opt-outs" : "Guardians who opted out"}
+              </button>
+            )}
           </div>
         </>
       )}
@@ -163,6 +173,8 @@ export function GuardianMessages({ examId, streamId, className }: { examId: stri
           )}
         </Notice>
       )}
+
+      {showOptOuts && canManageOptOuts && <OptOuts />}
 
       {showHistory && (
         <div className="table-wrap">
@@ -189,7 +201,9 @@ export function GuardianMessages({ examId, streamId, className }: { examId: stri
                     </td>
                     <td>{m.recipient}</td>
                     <td>{m.channel === "SMS" ? "SMS" : "Email"}</td>
-                    <td title={m.error ?? undefined}>{STATUS_LABEL[m.status] ?? m.status}</td>
+                    <td title={m.deliveryError ?? m.error ?? undefined}>
+                      <span className={`pill pill-${deliveryView(m).tone}`}>{deliveryView(m).label}</span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -201,5 +215,88 @@ export function GuardianMessages({ examId, streamId, className }: { examId: stri
         Only send results to the guardian contact the school has on record, and only for published results. Every message is logged.
       </p>
     </section>
+  );
+}
+
+interface OptOutList {
+  optOuts: { id: string; phone: string; note: string | null; createdAt: string }[];
+}
+
+/** Numbers that must never get an SMS from the school, for example after a guardian asks to stop. */
+function OptOuts() {
+  const list = useFetch<OptOutList>("/messages/opt-outs");
+  const [phone, setPhone] = useState("");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function add() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/messages/opt-outs", { method: "POST", body: JSON.stringify({ phone, note: note || undefined }) });
+      setPhone("");
+      setNote("");
+      await list.reload();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: string) {
+    setError(null);
+    try {
+      await api(`/messages/opt-outs/${id}`, { method: "DELETE" });
+      await list.reload();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  return (
+    <div className="subpanel">
+      <h3>Guardians who opted out of SMS</h3>
+      <p className="muted small">These numbers are skipped when results are sent. Add a number when a guardian asks to stop.</p>
+      {error && <Notice>{error}</Notice>}
+      {list.error && <Notice>{list.error}</Notice>}
+      <div className="row">
+        <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone, e.g. 0712 345 678" aria-label="Phone number" />
+        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" aria-label="Note" maxLength={200} />
+        <button onClick={() => void add()} disabled={busy || !phone.trim()}>
+          Add to list
+        </button>
+      </div>
+      {list.data && list.data.optOuts.length === 0 && <p className="empty">No numbers on the list.</p>}
+      {list.data && list.data.optOuts.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Phone</th>
+                <th>Note</th>
+                <th>Added</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {list.data.optOuts.map((o) => (
+                <tr key={o.id}>
+                  <td>{o.phone}</td>
+                  <td>{o.note ?? ""}</td>
+                  <td>{new Date(o.createdAt).toLocaleDateString("en-GB")}</td>
+                  <td>
+                    <button className="ghost" onClick={() => void remove(o.id)}>
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }

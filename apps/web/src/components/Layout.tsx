@@ -5,6 +5,7 @@ import { schoolTypeLabel } from "../lib/schoolTypes";
 import { ACADEMIC_OFFICE, BOARDING_OFFICE, FEE_OFFICE, LEADERSHIP, LEARNER_ADMIN, MARK_ENTRY, RECORD_KEEPERS, RESULT_VIEWERS } from "../lib/permissions";
 import { moduleOn, type ModuleId } from "../lib/modules";
 import { Icon } from "./Icon";
+import { NotificationBell } from "./NotificationBell";
 
 interface NavItem {
   to: string;
@@ -127,12 +128,16 @@ export function Layout() {
           <strong>{user?.school?.name ?? "EduTrack platform"}</strong>
           <span className="dot" aria-hidden="true" />
           <span>{todayLabel()}</span>
+          <span className="spacer" />
+          {user?.role !== "SUPER_ADMIN" && <NotificationBell />}
         </header>
         <div className="topbar">
           <button className="ghost" onClick={() => setOpen(true)} aria-label="Open menu">
             <Icon name="menu" />
           </button>
           <strong>EduTrack</strong>
+          <span className="spacer" />
+          {user?.role !== "SUPER_ADMIN" && <NotificationBell />}
         </div>
         <main className="content">
           <Outlet />

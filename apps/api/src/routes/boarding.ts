@@ -253,7 +253,7 @@ boardingRouter.post(
     const returnBy = new Date(b.returnBy);
     const problem = exeatProblem({ leaveAt, returnBy });
     if (problem) return res.status(400).json({ error: problem });
-    const student = await prisma.student.findFirst({ where: { id: b.studentId, schoolId, active: true }, select: { id: true, residence: true } });
+    const student = await prisma.student.findFirst({ where: { id: b.studentId, schoolId, active: true }, select: { id: true, residence: true, firstName: true, lastName: true } });
     if (!student) return res.status(404).json({ error: "Learner not found" });
     if (student.residence !== "BOARDING") return res.status(400).json({ error: "Only boarders can have an exeat." });
     const open = await prisma.exeatRequest.findFirst({
@@ -264,6 +264,25 @@ boardingRouter.post(
       data: { schoolId, studentId: student.id, reason: b.reason, leaveAt, returnBy },
     });
     await audit({ schoolId, userId: req.user!.id, action: "boarding.exeat.create", entity: "ExeatRequest", entityId: exeat.id });
+    // Leadership approve exeats, so tell them one is waiting. Never fail the request over a notification.
+    try {
+      const approvers = await prisma.user.findMany({
+        where: { schoolId, active: true, role: { in: [...LEADERSHIP] }, id: { not: req.user!.id } },
+        select: { id: true },
+      });
+      if (approvers.length) {
+        await prisma.notification.createMany({
+          data: approvers.map((u) => ({
+            schoolId,
+            userId: u.id,
+            message: `Exeat request for ${student.firstName} ${student.lastName} is waiting for approval`,
+            link: "/boarding",
+          })),
+        });
+      }
+    } catch {
+      /* the exeat is saved; the bell is a convenience */
+    }
     res.status(201).json({ id: exeat.id });
   }),
 );

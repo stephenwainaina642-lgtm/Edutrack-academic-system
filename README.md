@@ -235,3 +235,9 @@ Open **School fees** in the School menu (leadership and the registrar). Set the 
 ## Boarding
 
 Open **Boarding** in the School menu (leadership and the registrar). Mark learners as Boarding on the Learners page, add dormitories (for boys, girls or mixed, with a number of beds), then place each boarder on the **Boarders** tab. The server keeps boys and girls apart, refuses a full or closed dormitory, refuses day scholars, and refuses a bed number that is already taken. Moving a learner ends their old placement and starts a new one. **Exeats** run through a request, approval by leadership, marked as left, and marked as returned, and learners who are out past their return time are flagged late on the overview. It is the `boarding` module, so the platform can switch it off per school.
+
+## Notifications, SMS delivery reports and opt-outs
+
+- **Bell:** everyone signed in to a school sees a bell with their unread count. **Notifications** lists them; clicking one marks it read and opens the page it is about. Leadership are told when a teacher report is submitted or an exeat is requested, and authors when their report is reviewed.
+- **Delivery reports:** results SMS go through Africa's Talking. When the phone network answers, the message history changes from "Sent, waiting for the network" to "Delivered" or "Not delivered" (with the network's reason on hover). To switch this on, set `AT_WEBHOOK_SECRET` to a long random string and give Africa's Talking the callback `https://YOUR-API-HOST/api/webhooks/sms-delivery/<that string>`. With no secret set the callback does not exist. Email has no network report, so it stays "Sent".
+- **Opt-outs:** under Message guardians, leadership can add numbers that must never receive SMS. They are skipped when results are sent and listed as skipped in the preview.

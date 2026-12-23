@@ -139,6 +139,14 @@ enum MessageStatus {
   SENT
   FAILED
   DRY_RUN // provider not configured: recorded but not delivered
+  OPTED_OUT // the guardian asked not to receive messages: recorded but not sent
+}
+
+// What the phone network reported back about an SMS. Only SMS that were sent have one.
+enum DeliveryStatus {
+  PENDING // handed to the network, no report yet
+  DELIVERED
+  FAILED
 }
 
 enum RankingPolicy {
@@ -200,6 +208,7 @@ model School {
   dormitories     Dormitory[]
   placements      BoardingPlacement[]
   exeats          ExeatRequest[]
+  optOuts         GuardianOptOut[]
 }
 
 model User {
@@ -539,6 +548,8 @@ model Notification {
   userId    String
   user      User     @relation(fields: [userId], references: [id])
   message   String
+  /// Where clicking the notification goes, an in-app path such as "/boarding".
+  link      String?
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
 
@@ -577,8 +588,26 @@ model MessageLog {
   sentById    String?
   createdAt   DateTime       @default(now())
 
+  // Filled in when the phone network reports back (SMS only).
+  deliveryStatus DeliveryStatus?
+  deliveredAt    DateTime?
+  deliveryError  String?
+
   @@index([schoolId, examId])
   @@index([studentId])
+  @@index([providerRef])
+}
+
+// A guardian phone number that must not receive messages from this school.
+model GuardianOptOut {
+  id        String   @id @default(cuid())
+  schoolId  String
+  school    School   @relation(fields: [schoolId], references: [id])
+  phone     String // always +254XXXXXXXXX
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@unique([schoolId, phone])
 }
 
 
