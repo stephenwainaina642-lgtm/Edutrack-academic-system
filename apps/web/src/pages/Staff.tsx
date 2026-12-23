@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { InviteLinkCard } from "../components/InviteLink";
+import { StaffImportPanel } from "../components/StaffImportPanel";
 import { Empty, Field, Notice, Tile } from "../components/ui";
 import { api } from "../lib/api";
 import { roleLabel, useAuth, type Role } from "../lib/auth";
@@ -138,6 +139,8 @@ export function Staff() {
           Teachers and heads of department are given their classes and learning areas under <Link to="/classes">Classes and teachers</Link> after they join.
         </p>
       </form>
+
+      <StaffImportPanel school={school} onDone={() => invites.reload()} />
 
       <h3>Invitations</h3>
       {invites.loading && !invites.data ? (

@@ -7,7 +7,7 @@ import { AttemptLimiter } from "../lib/rateLimit.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf, signToken, type Role } from "../middleware/auth.js";
 import { LEADERSHIP, canCreateRole } from "../services/permissions.js";
-import { INVITABLE_ROLES, expiryFrom, hashToken, inviteStatus, newInviteToken, passwordProblem } from "../services/invites.js";
+import { INVITABLE_ROLES, expiryFrom, hashToken, inviteStatus, newInviteToken, passwordProblem, roleFromLabel } from "../services/invites.js";
 
 const ROLES = INVITABLE_ROLES as [Role, ...Role[]];
 
@@ -94,6 +94,64 @@ inviteAdminRouter.post(
     const r = await issueInvite({ schoolId, createdById: req.user!.id, actorRole: req.user!.role, data });
     if (!r.ok) return res.status(r.code).json({ error: r.message });
     res.status(201).json({ invite: r.invite, token: r.token });
+  }),
+);
+
+const MAX_BULK = 200;
+const bulkSchema = z.object({
+  rows: z
+    .array(z.object({ firstName: z.string().max(100), lastName: z.string().max(100), email: z.string().max(200), role: z.string().max(60) }))
+    .min(1, "The file has no people in it")
+    .max(MAX_BULK, `Invite up to ${MAX_BULK} people at a time`),
+});
+
+/**
+ * Invites many people from a spreadsheet. Each row is checked on its own, so one bad row never blocks the rest.
+ * The response carries each person's one-time link; it is not stored anywhere and cannot be fetched again.
+ */
+inviteAdminRouter.post(
+  "/bulk",
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const { rows } = bulkSchema.parse(req.body);
+    const seen = new Set<string>();
+    const results: {
+      row: number;
+      name: string;
+      email: string;
+      ok: boolean;
+      error?: string;
+      token?: string;
+      role?: Role;
+      expiresAt?: Date;
+    }[] = [];
+
+    for (const [i, r] of rows.entries()) {
+      const base = { row: i + 1, name: `${r.firstName} ${r.lastName}`.trim(), email: r.email.trim().toLowerCase() };
+      const role = roleFromLabel(r.role);
+      if (!role) {
+        results.push({ ...base, ok: false, error: `"${r.role.trim()}" is not a role EduTrack recognises` });
+        continue;
+      }
+      const parsed = createSchema.safeParse({ firstName: r.firstName, lastName: r.lastName, email: r.email, role });
+      if (!parsed.success) {
+        results.push({ ...base, ok: false, error: parsed.error.issues[0]?.message ?? "This row is not valid" });
+        continue;
+      }
+      if (seen.has(parsed.data.email)) {
+        results.push({ ...base, ok: false, error: "This email appears more than once in the file" });
+        continue;
+      }
+      seen.add(parsed.data.email);
+      const issued = await issueInvite({ schoolId, createdById: req.user!.id, actorRole: req.user!.role, data: parsed.data });
+      if (!issued.ok) results.push({ ...base, ok: false, error: issued.message });
+      else results.push({ ...base, ok: true, token: issued.token, role: issued.invite.role, expiresAt: issued.invite.expiresAt });
+    }
+
+    const created = results.filter((x) => x.ok).length;
+    await audit({ schoolId, userId: req.user!.id, action: "invite.bulk", entity: "StaffInvite", metadata: { rows: rows.length, created } });
+    res.status(201).json({ created, failed: results.length - created, results });
   }),
 );
 

@@ -6,6 +6,11 @@ export const inviteUrl = (token: string) => `${window.location.origin}/accept-in
 
 const longDate = (s: string) => new Date(s).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
+/** The message to send a new member of staff along with their link. */
+export function inviteMessage(school: string, firstName: string, role: Role, token: string, expiresAt: string): string {
+  return `Hello ${firstName}, you have been invited to join ${school} on EduTrack as ${roleLabel(role)}. Open this link to choose your password and sign in (it works once and expires on ${longDate(expiresAt)}):\n${inviteUrl(token)}`;
+}
+
 /** The link for a new member of staff, with the quickest ways to send it. It is shown once, so it can be copied here. */
 export function InviteLinkCard({
   school,
@@ -26,7 +31,7 @@ export function InviteLinkCard({
 }) {
   const [copied, setCopied] = useState<"link" | "message" | null>(null);
   const url = inviteUrl(token);
-  const message = `Hello ${firstName}, you have been invited to join ${school} on EduTrack as ${roleLabel(role)}. Open this link to choose your password and sign in (it works once and expires on ${longDate(expiresAt)}):\n${url}`;
+  const message = inviteMessage(school, firstName, role, token, expiresAt);
 
   async function copy(what: "link" | "message") {
     try {

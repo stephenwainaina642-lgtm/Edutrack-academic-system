@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expiryFrom, hashToken, inviteStatus, newInviteToken, passwordProblem } from "./invites.js";
+import { expiryFrom, hashToken, inviteStatus, newInviteToken, passwordProblem, roleFromLabel } from "./invites.js";
 
 describe("invite tokens", () => {
   it("makes long, unique secrets and stores only their hash", () => {
@@ -39,5 +39,38 @@ describe("passwordProblem", () => {
     expect(passwordProblem("12345678")).toMatch(/letter/);
     expect(passwordProblem("abcdefgh")).toMatch(/number/);
     expect(passwordProblem("goodpass1")).toBeNull();
+  });
+});
+
+describe("roleFromLabel", () => {
+  it("understands the role names EduTrack uses", () => {
+    expect(roleFromLabel("TEACHER")).toBe("TEACHER");
+    expect(roleFromLabel("DIRECTOR_OF_STUDIES")).toBe("DIRECTOR_OF_STUDIES");
+    expect(roleFromLabel("Exam Officer")).toBe("EXAM_OFFICER");
+  });
+
+  it("understands everyday names a school would type", () => {
+    expect(roleFromLabel("Head of Department")).toBe("HOD");
+    expect(roleFromLabel("HOD")).toBe("HOD");
+    expect(roleFromLabel("Deputy Headteacher")).toBe("DEPUTY_PRINCIPAL");
+    expect(roleFromLabel("Head teacher")).toBe("PRINCIPAL");
+    expect(roleFromLabel(" headmaster ")).toBe("PRINCIPAL");
+    expect(roleFromLabel("DOS")).toBe("DIRECTOR_OF_STUDIES");
+    expect(roleFromLabel("Examination officer")).toBe("EXAM_OFFICER");
+    expect(roleFromLabel("class-teacher")).toBe("TEACHER");
+  });
+
+  it("treats an empty cell as a teacher", () => {
+    expect(roleFromLabel("")).toBe("TEACHER");
+    expect(roleFromLabel("   ")).toBe("TEACHER");
+    expect(roleFromLabel(null)).toBe("TEACHER");
+    expect(roleFromLabel(undefined)).toBe("TEACHER");
+  });
+
+  it("never guesses: unknown words and the platform role are refused", () => {
+    expect(roleFromLabel("Cook")).toBeNull();
+    expect(roleFromLabel("Super admin")).toBeNull();
+    expect(roleFromLabel("SUPER_ADMIN")).toBeNull();
+    expect(roleFromLabel("teacher assistant")).toBeNull();
   });
 });
