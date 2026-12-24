@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, getToken, setSessionEndedHandler, setToken } from "./api";
+import { TOKEN_KEY, api, getToken, setSessionEndedHandler, setToken } from "./api";
 import type { SchoolType } from "./types";
 
 export type Role =
@@ -66,6 +66,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setNotice(message);
     });
     return () => setSessionEndedHandler(null);
+  }, []);
+
+  // Every tab in this browser shares one saved sign-in. If another tab signs in as someone else (or signs out),
+  // reload this one so it never keeps showing one person's screens while sending another person's requests.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === TOKEN_KEY || e.key === null) window.location.reload();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   const refresh = useCallback(async () => {

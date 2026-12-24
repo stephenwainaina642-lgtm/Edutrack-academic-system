@@ -1,4 +1,4 @@
-const TOKEN_KEY = "edutrack.token";
+export const TOKEN_KEY = "edutrack.token";
 
 export function getToken(): string | null {
   try {

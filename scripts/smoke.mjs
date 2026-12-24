@@ -61,6 +61,27 @@ if (superadmin) {
     const r = await call(path, { token: superadmin });
     check(`platform admin GET ${path}`, r.status === 200, `status ${r.status} ${JSON.stringify(r.json)?.slice(0, 160)}`);
   }
+  // Onboard a school both ways, then sign in as the new administrator.
+  const stamp = Date.now();
+  const viaPassword = await call("/api/platform/schools", {
+    method: "POST",
+    token: superadmin,
+    body: { name: `Smoke Test School ${stamp}`, curriculum: "CBC_CBE", schoolType: "JUNIOR", adminAccess: "PASSWORD", admin: { firstName: "Smoke", lastName: "Admin", email: `smoke${stamp}@example.test` } },
+  });
+  check("platform admin can onboard a school (temporary password)", viaPassword.status === 201 && !!viaPassword.json?.temporaryPassword, `status ${viaPassword.status} ${JSON.stringify(viaPassword.json)?.slice(0, 200)}`);
+  if (viaPassword.json?.temporaryPassword) {
+    const r = await call("/api/auth/login", { method: "POST", body: { email: `smoke${stamp}@example.test`, password: viaPassword.json.temporaryPassword } });
+    check("new school administrator can sign in", r.status === 200 && r.json?.user?.role === "SCHOOL_ADMIN", `status ${r.status}`);
+  }
+  const viaLink = await call("/api/platform/schools", {
+    method: "POST",
+    token: superadmin,
+    body: { name: `Smoke Link School ${stamp}`, curriculum: "CBC_CBE", schoolType: "PRIMARY", adminAccess: "LINK", admin: { firstName: "Link", lastName: "Admin", email: `link${stamp}@example.test` } },
+  });
+  check("platform admin can onboard a school (setup link)", viaLink.status === 201 && !!viaLink.json?.inviteToken && !viaLink.json?.inviteError, `status ${viaLink.status} ${JSON.stringify(viaLink.json)?.slice(0, 200)}`);
+  const asPrincipal = principal ? await call("/api/platform/schools", { method: "POST", token: principal, body: { name: "x" } }) : null;
+  if (asPrincipal) check("a principal cannot onboard a school", asPrincipal.status === 403, `status ${asPrincipal.status}`);
+
   const students = await call("/api/students", { token: superadmin });
   check("platform admin has no school data", students.status !== 200 || (Array.isArray(students.json) && students.json.length === 0), `status ${students.status}`);
 }
