@@ -26,6 +26,8 @@ import { timetableRouter } from "./routes/timetable.js";
 
 export function createApp() {
   const app = express();
+  // Behind the reverse proxy (Caddy) there is one hop; trust it so the real client address is seen.
+  if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
   app.use(helmet());
   app.use(cors({ origin: config.corsOrigin }));
   app.use(express.json({ limit: "2mb" }));

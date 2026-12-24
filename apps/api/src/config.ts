@@ -1,4 +1,10 @@
 import "dotenv/config";
+import { productionProblems } from "./configCheck.js";
+
+const problems = productionProblems(process.env);
+if (problems.length > 0) {
+  throw new Error(`EduTrack will not start with these settings:\n - ${problems.join("\n - ")}`);
+}
 
 function required(name: string): string {
   const v = process.env[name];
@@ -7,14 +13,14 @@ function required(name: string): string {
 }
 
 export const config = {
-  port: Number(process.env.PORT ?? 4000),
-  corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:5173",
+  port: Number(process.env.PORT || 4000),
+  corsOrigin: process.env.CORS_ORIGIN || "http://localhost:5173",
   jwtSecret: required("JWT_SECRET"),
   jwtExpiresIn: "8h",
   // School assistant. Without a key the assistant page explains that it is not switched on yet.
   assistant: {
     apiKey: process.env.ANTHROPIC_API_KEY ?? "",
-    model: process.env.ASSISTANT_MODEL ?? "claude-sonnet-5-5",
+    model: process.env.ASSISTANT_MODEL || "claude-sonnet-5-5",
   },
   // Guardian messaging. Leave these unset and messages are recorded as dry runs, not delivered.
   messaging: {
@@ -25,7 +31,7 @@ export const config = {
     // Shared secret in the delivery-report URL. Without it the callback is switched off.
     atWebhookSecret: process.env.AT_WEBHOOK_SECRET ?? "",
     smtpHost: process.env.SMTP_HOST ?? "",
-    smtpPort: Number(process.env.SMTP_PORT ?? 587),
+    smtpPort: Number(process.env.SMTP_PORT || 587),
     smtpUser: process.env.SMTP_USER ?? "",
     smtpPass: process.env.SMTP_PASS ?? "",
     mailFrom: process.env.MAIL_FROM ?? "",

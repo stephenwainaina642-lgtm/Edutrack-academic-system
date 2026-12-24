@@ -10,5 +10,9 @@
     "skipLibCheck": true,
     "resolveJsonModule": true
   },
-  "include": ["src/**/*.ts", "prisma/seed.ts"]
+  "include": [
+    "src/**/*.ts",
+    "prisma/seed.ts",
+    "prisma/createSuperAdmin.ts"
+  ]
 }

@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Types, tests and build
+    runs-on: ubuntu-latest
+    env:
+      JWT_SECRET: ci-only-secret-used-nowhere-else-0123456789abcdef
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate -w apps/api
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build -w apps/web
+
+  smoke:
+    name: Real database and sign-in
+    runs-on: ubuntu-latest
+    needs: check
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      JWT_SECRET: ci-only-secret-used-nowhere-else-0123456789abcdef
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate -w apps/api
+      # Uses the committed migrations when they exist, so the real upgrade path is tested.
+      - name: Create the database tables
+        working-directory: apps/api
+        run: |
+          if ls prisma/migrations 2>/dev/null | grep -qv migration_lock.toml; then
+            npx prisma migrate deploy
+          else
+            echo "No migrations committed yet, so creating tables straight from the schema."
+            npx prisma db push --skip-generate
+          fi
+      - name: Load the demo school
+        run: npm run db:seed -w apps/api
+      - name: Start the API and run the smoke test
+        run: |
+          npm run dev -w apps/api > api.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:4000/api/health > /dev/null && break
+            sleep 2
+          done
+          node scripts/smoke.mjs || { echo "--- API log ---"; cat api.log; exit 1; }

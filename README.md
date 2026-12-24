@@ -253,3 +253,7 @@ A **Bursar** can be invited like any other staff member (single invitation, staf
 ## Fee reminders
 
 On **School fees**, the **Reminders** tab sends an SMS to the guardians of learners who owe fees, for the chosen term and optionally one class. Set the smallest balance worth chasing, how many days to wait before reminding the same guardian again (7 by default), and a short line on how to pay, such as the paybill number. **Preview** shows how many will be sent, a sample message, how many texts each one costs, and who is skipped and why. Nothing is sent until you confirm. A learner is skipped if they owe nothing, the guardian has no valid Kenyan mobile number, the number is on the opt-out list, or they were reminded within the waiting period. Only one send runs at a time per school, up to 500 per send. Reminders appear in their own history with delivery results, and never in the results-message history that academic staff see. Reminders need both the School fees and Guardian messages modules, and they use the same Africa's Talking settings as results messages; without credentials they are recorded but not delivered.
+
+## Deploying
+
+See [DEPLOYMENT.md](DEPLOYMENT.md): Docker, automatic HTTPS, nightly backups and update steps. A GitHub Actions check (`.github/workflows/ci.yml`) runs the type check, the tests, a web build, and a real-database sign-in test on every push.
