@@ -39,7 +39,7 @@ export async function issueInvite(params: {
   actorRole: Role;
   data: z.infer<typeof createSchema>;
 }): Promise<
-  { ok: false; code: number; message: string } | { ok: true; invite: ReturnType<typeof present> & { role: string }; token: string }
+  { ok: false; code: number; message: string } | { ok: true; invite: ReturnType<typeof present> & { role: Role }; token: string }
 > {
   const { schoolId, createdById, actorRole, data } = params;
   const role = data.role as Role;
