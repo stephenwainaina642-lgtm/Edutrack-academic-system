@@ -109,13 +109,13 @@ examsRouter.post(
     const levelRows = data.classLevelIds.length
       ? await prisma.classLevel.findMany({
           where: { schoolId, id: { in: [...new Set(data.classLevelIds)] } },
-          include: { subjects: { select: { subjectId: true } } },
+          include: { offered: { select: { subjectId: true } } },
           orderBy: { order: "asc" },
         })
       : [];
     if (levelRows.length !== new Set(data.classLevelIds).size) return res.status(400).json({ error: "One of the classes was not found" });
     const { plans, problems } = planExams(
-      levelRows.map((l) => ({ id: l.id, name: l.name, offered: new Set(l.subjects.map((x) => x.subjectId)) })),
+      levelRows.map((l) => ({ id: l.id, name: l.name, offered: new Set(l.offered.map((x) => x.subjectId)) })),
       data.subjects.map((s) => ({ subjectId: s.subjectId, maxMarks: s.maxMarks, weight: s.weight, components: s.components })),
     );
     if (problems.length > 0) return res.status(400).json({ error: problems.join(". ") });

@@ -30,7 +30,7 @@ const inviteSelect = {
   createdAt: true,
 } as const;
 
-const present = (i: { usedAt: Date | null; revokedAt: Date | null; expiresAt: Date }) => ({ ...i, status: inviteStatus(i) });
+const present = <T extends { usedAt: Date | null; revokedAt: Date | null; expiresAt: Date }>(i: T) => ({ ...i, status: inviteStatus(i) });
 
 /** Creates an invite and returns the link secret. It is shown once; only its hash is kept. */
 export async function issueInvite(params: {
@@ -39,7 +39,7 @@ export async function issueInvite(params: {
   actorRole: Role;
   data: z.infer<typeof createSchema>;
 }): Promise<
-  { ok: false; code: number; message: string } | { ok: true; invite: ReturnType<typeof present>; token: string }
+  { ok: false; code: number; message: string } | { ok: true; invite: ReturnType<typeof present> & { role: string }; token: string }
 > {
   const { schoolId, createdById, actorRole, data } = params;
   const role = data.role as Role;
