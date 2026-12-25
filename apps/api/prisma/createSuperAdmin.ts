@@ -14,6 +14,11 @@ async function main() {
   const password = process.env.SUPERADMIN_PASSWORD;
   if (!email || !password) throw new Error("Set SUPERADMIN_EMAIL and SUPERADMIN_PASSWORD");
   if (password.length < 12) throw new Error("Use a password of at least 12 characters");
+  // Used at server start-up: create the account the first time only, never overwrite it on later restarts.
+  if (process.env.SUPERADMIN_ONLY_IF_MISSING === "1" && (await prisma.user.findUnique({ where: { email } }))) {
+    console.log(`Platform administrator ${email} already exists; leaving it unchanged.`);
+    return;
+  }
   const passwordHash = await bcrypt.hash(password, 12);
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing && existing.role !== "SUPER_ADMIN") throw new Error("That email belongs to a school user");

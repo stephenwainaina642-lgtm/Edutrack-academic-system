@@ -19,5 +19,10 @@ fi
 echo "Applying database migrations..."
 npx prisma migrate deploy
 
+# Optional first-time setup: when both settings exist, create the platform administrator (only if missing).
+if [ -n "${SUPERADMIN_EMAIL:-}" ] && [ -n "${SUPERADMIN_PASSWORD:-}" ]; then
+  SUPERADMIN_ONLY_IF_MISSING=1 node dist/prisma/createSuperAdmin.js || echo "Could not create the platform administrator (see the message above). Continuing." >&2
+fi
+
 echo "Starting EduTrack API..."
 exec node dist/src/index.js

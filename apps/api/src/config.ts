@@ -1,7 +1,9 @@
 import "dotenv/config";
 import { productionProblems } from "./configCheck.js";
 
-const problems = productionProblems(process.env);
+// On Render the public address is provided automatically as RENDER_EXTERNAL_URL.
+const publicOrigin = process.env.CORS_ORIGIN || process.env.RENDER_EXTERNAL_URL;
+const problems = productionProblems({ ...process.env, CORS_ORIGIN: publicOrigin });
 if (problems.length > 0) {
   throw new Error(`EduTrack will not start with these settings:\n - ${problems.join("\n - ")}`);
 }
@@ -14,7 +16,9 @@ function required(name: string): string {
 
 export const config = {
   port: Number(process.env.PORT || 4000),
-  corsOrigin: process.env.CORS_ORIGIN || "http://localhost:5173",
+  corsOrigin: publicOrigin || "http://localhost:5173",
+  // Folder holding the built web app. Set only when this server should also host the web pages.
+  webDist: process.env.WEB_DIST || "",
   jwtSecret: required("JWT_SECRET"),
   jwtExpiresIn: "8h",
   // School assistant. Without a key the assistant page explains that it is not switched on yet.

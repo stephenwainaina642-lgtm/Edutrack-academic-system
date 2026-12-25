@@ -23,12 +23,13 @@ import { webhooksRouter } from "./routes/webhooks.js";
 import { reportsRouter } from "./routes/reports.js";
 import { studentsRouter } from "./routes/students.js";
 import { timetableRouter } from "./routes/timetable.js";
+import { mountWeb } from "./staticWeb.js";
 
 export function createApp() {
   const app = express();
   // Behind the reverse proxy (Caddy) there is one hop; trust it so the real client address is seen.
   if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
-  app.use(helmet());
+  app.use("/api", helmet());
   app.use(cors({ origin: config.corsOrigin }));
   app.use(express.json({ limit: "2mb" }));
   // Africa's Talking delivery reports arrive as a small form post.
@@ -57,6 +58,9 @@ export function createApp() {
   app.use("/api/fees", feesRouter);
   app.use("/api/boarding", boardingRouter);
   app.use("/api/platform", platformRouter);
+
+  // When WEB_DIST points at the built web app, this one server hosts both (see DEPLOYMENT.md, Render).
+  if (config.webDist) mountWeb(app, config.webDist);
 
   app.use(errorHandler);
   return app;

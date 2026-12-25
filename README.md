@@ -256,4 +256,4 @@ On **School fees**, the **Reminders** tab sends an SMS to the guardians of learn
 
 ## Deploying
 
-See [DEPLOYMENT.md](DEPLOYMENT.md): Docker, automatic HTTPS, nightly backups and update steps. A GitHub Actions check (`.github/workflows/ci.yml`) runs the type check, the tests, a web build, and a real-database sign-in test on every push.
+See [DEPLOYMENT.md](DEPLOYMENT.md): Render (click-through, recommended to start) or your own server with Docker, automatic HTTPS and nightly backups. A GitHub Actions check (`.github/workflows/ci.yml`) runs the type check, the tests, a web build, and a real-database sign-in test on every push.

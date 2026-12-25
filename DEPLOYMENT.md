@@ -1,13 +1,97 @@
 # Deploying EduTrack
 
+There are two ways. **Render** (option A) is the easier start: you click through a website, and Render runs the
+app and database for you. **Your own server** (option B, further down) costs about the same but you look after it.
+
+> **Read this first.** The Docker setup and `render.yaml` were written without being able to deploy them from
+> here. GitHub's automatic check (`.github/workflows/ci.yml`) builds the real production image, starts it against
+> a database, and signs in. Wait for it to be green before relying on any of this, and do a trial with made-up
+> data before a real school uses it.
+
+## Option A: Render
+
+One Render web service serves both the web pages and the API, with a Render PostgreSQL database beside it.
+
+**What it costs** (Render's published prices, checked on 2026-12-24, so confirm them on the pricing page):
+web service `0.5c-512mb` about USD 7 a month, database `0.1c-256mb` about USD 6 a month.
+
+**Do not use the free plans for real schools.** A free web service goes to sleep after 15 minutes without visits
+and takes about a minute to wake. A free database **expires after 30 days and is then deleted**, and has no
+backups. A free web service also cannot send email (outbound SMTP is blocked).
+
+### A1. Put the database migrations on GitHub (once)
+
+Render builds the database tables from your `migrations` folder, and it is **not on GitHub yet**. The service
+will refuse to start without it. On your laptop, in `C:\Users\manag\Edutrack-academic-system`:
+
+```powershell
+git pull
+npm run db:migrate -w apps/api -- --name all_new_modules
+git add apps/api/prisma/migrations
+git commit -m "Add database migrations"
+git push
+```
+
+(Skip the second line if you already ran every migration.) Then open the repository's **Actions** tab on GitHub
+and wait for the latest run to show a green tick.
+
+### A2. Create the service
+
+1. Create an account at render.com and choose **Connect GitHub** when asked. Give it access to the EduTrack repository.
+2. Click **New**, then **Blueprint**, then pick the repository and the `main` branch.
+3. Render reads `render.yaml` and shows a database (`edutrack-db`) and a web service (`edutrack`) in the Frankfurt
+   region. Frankfurt is probably the closest Render region to Kenya, but I have not measured it. Click **Apply**.
+4. Wait for the first build (several minutes). When the service shows **Live**, open its `onrender.com` address.
+
+### A3. Create your platform administrator
+
+Production never loads the demo accounts, so you create your own sign-in:
+
+1. Open the service in Render, then **Environment**, then add two variables:
+   `SUPERADMIN_EMAIL` (your email) and `SUPERADMIN_PASSWORD` (at least 12 characters, not used anywhere else).
+2. Save. Render restarts the service, and on that start it creates the account **only if it does not exist yet**.
+3. Sign in at your address, then **delete both variables** and save again, so the password is not left lying
+   in your settings. The account stays.
+
+### A4. Optional features
+
+Add these in **Environment** the same way. Leave them out to keep a feature off.
+
+| Feature | Variables |
+|---|---|
+| School assistant | `ANTHROPIC_API_KEY`. Questions and the school data needed to answer them go to Anthropic, so tell schools. |
+| SMS (results, fee reminders) | `AT_USERNAME`, `AT_API_KEY`, `AT_SENDER_ID` from Africa's Talking |
+| SMS delivery receipts | `AT_WEBHOOK_SECRET` (long random string), then set Africa's Talking's delivery-report URL to `https://YOUR-ADDRESS/api/webhooks/sms-delivery/<that string>` |
+| Email | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` |
+
+### A5. Your own domain
+
+In Render, open the service, **Settings**, **Custom Domains**, add `app.yourcompany.co.ke`, and create the DNS
+record Render tells you to. HTTPS is issued automatically. Render's `onrender.com` address works until then.
+
+### A6. Updates and rollback
+
+- With `autoDeployTrigger: checksPass`, every push to `main` redeploys **only after the GitHub checks pass**.
+  Database migrations are applied automatically when the service starts.
+- To roll back, open the service in Render, **Events** or **Deploys**, and redeploy an earlier deploy. A migration
+  that already ran is not undone by older code.
+
+### A7. Backups
+
+Check the **Recovery** or **Backups** tab of the database in Render to see what your plan keeps, because I could
+not confirm the retention period. In addition, take your own copy now and then. On your laptop, copy the
+database's **External Database URL** from Render (it contains the password, so keep it private) and run:
+
+```powershell
+& "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" "PASTE-THE-EXTERNAL-URL-HERE" --format=custom --file=edutrack-backup.dump
+```
+
+Keep the file somewhere other than that one laptop. Practise restoring one on a test database before you need it.
+
+## Option B: your own server
+
 This puts EduTrack on one small Linux server with automatic HTTPS, a private database and nightly backups.
 Everything runs in Docker, so the server only needs Docker.
-
-> **Read this first.** The Docker files here were written without being able to build them, and the API has
-> not yet run against a live database outside your own computer. The first push to GitHub runs a check
-> (`.github/workflows/ci.yml`) that builds the app, applies the database tables and signs in as the demo users.
-> Wait for it to be green before you rely on any of this, and do a full trial on a test server before a real
-> school uses it.
 
 ## What you need
 
