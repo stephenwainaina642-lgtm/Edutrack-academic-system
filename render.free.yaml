@@ -1,0 +1,33 @@
+# Render Blueprint, FREE plans: for a demo or trial only, never for real schools.
+#   - The web service sleeps after 15 minutes without visitors; the first visit afterwards takes about a minute.
+#   - The free database is deleted 30 days after it is created, and has no backups.
+#   - Free services cannot send email (SMTP is blocked). SMS over HTTPS is not affected.
+# For real use, switch to the paid plans in render.yaml. Details are in DEPLOYMENT.md.
+databases:
+  - name: edutrack-db
+    plan: free
+    region: frankfurt
+    databaseName: edutrack
+    user: edutrack
+
+services:
+  - type: web
+    name: edutrack
+    runtime: docker
+    region: frankfurt
+    plan: free
+    dockerfilePath: ./deploy/render.Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: edutrack-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
