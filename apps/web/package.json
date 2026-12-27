@@ -13,12 +13,12 @@
   "dependencies": {
     "@fontsource-variable/source-serif-4": "^5.3.2",
     "@fontsource/ibm-plex-sans": "^5.3.1",
-    "fflate": "^0.8.2",
-    "jspdf": "^2.5.2",
-    "jspdf-autotable": "^3.8.4",
+    "fflate": "^0.8.4",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.27.0",
+    "react-router-dom": "^7.18.8",
     "read-excel-file": "^5.8.6"
   },
   "devDependencies": {

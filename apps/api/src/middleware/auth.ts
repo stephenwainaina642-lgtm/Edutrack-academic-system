@@ -33,7 +33,7 @@ declare global {
 }
 
 export function signToken(user: AuthUser): string {
-  return jwt.sign(user, config.jwtSecret, { expiresIn: config.jwtExpiresIn } as jwt.SignOptions);
+  return jwt.sign(user, config.jwtSecret, { algorithm: "HS256", expiresIn: config.jwtExpiresIn } as jwt.SignOptions);
 }
 
 /**
@@ -48,7 +48,7 @@ async function verify(req: Request, res: Response, next: NextFunction, allowPass
   }
   let tokenUserId: string;
   try {
-    tokenUserId = (jwt.verify(header.slice(7), config.jwtSecret) as AuthUser).id;
+    tokenUserId = (jwt.verify(header.slice(7), config.jwtSecret, { algorithms: ["HS256"] }) as AuthUser).id;
   } catch {
     return res.status(401).json({ error: "Invalid or expired token" });
   }
