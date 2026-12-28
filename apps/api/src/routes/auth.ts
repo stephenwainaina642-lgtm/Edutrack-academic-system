@@ -9,8 +9,13 @@ import { authenticateAllowingPasswordChange, signToken } from "../middleware/aut
 
 export const authRouter = Router();
 
-const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
+const loginSchema = z.object({ email: z.string().email().max(254), password: z.string().min(1).max(256) });
 const limiter = new AttemptLimiter(10, 15 * 60 * 1000);
+// One address trying many emails (password spraying) hits this instead. Roomier, because a school's
+// whole staff can share one public address.
+const ipLimiter = new AttemptLimiter(60, 15 * 60 * 1000);
+// Compared against when the email is unknown or the account is off, so those answer as slowly as a wrong password.
+const DUMMY_HASH = bcrypt.hashSync("not-a-real-password-for-timing-only", 10);
 
 const userSelect = {
   id: true,
@@ -27,30 +32,40 @@ authRouter.post(
   "/login",
   asyncHandler(async (req, res) => {
     const { email, password } = loginSchema.parse(req.body);
-    const key = `${req.ip ?? ""}|${email.toLowerCase()}`;
-    const wait = limiter.retryAfterSeconds(key);
+    const ip = req.ip ?? "";
+    const key = `${ip}|${email.toLowerCase()}`;
+    const ipKey = `ip|${ip}`;
+    const wait = Math.max(limiter.retryAfterSeconds(key), ipLimiter.retryAfterSeconds(ipKey));
     if (wait > 0) {
       res.setHeader("Retry-After", String(wait));
       return res.status(429).json({ error: `Too many failed sign-in attempts. Try again in ${Math.ceil(wait / 60)} minute(s).` });
     }
 
+    // Count the attempt now, before any await, so a burst of parallel guesses cannot all slip under the cap.
+    // It is taken back below when the sign-in works.
+    limiter.fail(key);
+    ipLimiter.fail(ipKey);
+
     const user = await prisma.user.findUnique({
       where: { email: email.toLowerCase() },
       include: { school: { select: { name: true, curriculum: true, schoolType: true, status: true, disabledModules: true } } },
     });
-    const valid = user && user.active && (await bcrypt.compare(password, user.passwordHash));
+    const passwordOk = await bcrypt.compare(password, user && user.active ? user.passwordHash : DUMMY_HASH);
+    const valid = Boolean(user && user.active && passwordOk);
     if (!user || !valid) {
-      limiter.fail(key);
       await audit({ action: "auth.login_failed", entity: "User", metadata: { email } });
       return res.status(401).json({ error: "Invalid email or password" });
     }
     if (user.school?.status === "SUSPENDED") {
+      limiter.reset(key);
+      ipLimiter.forgive(ipKey);
       return res.status(403).json({
         error: "This school's EduTrack account is suspended. Please contact EduTrack support.",
         code: "SCHOOL_SUSPENDED",
       });
     }
     limiter.reset(key);
+    ipLimiter.forgive(ipKey);
     await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     await audit({ schoolId: user.schoolId, userId: user.id, action: "auth.login", entity: "User", entityId: user.id });
     const token = signToken({ id: user.id, role: user.role, schoolId: user.schoolId });
@@ -87,6 +102,7 @@ const changePasswordSchema = z.object({
   newPassword: z
     .string()
     .min(8, "Use at least 8 characters")
+    .max(72, "Use at most 72 characters")
     .regex(/[A-Za-z]/, "Include at least one letter")
     .regex(/[0-9]/, "Include at least one number"),
 });

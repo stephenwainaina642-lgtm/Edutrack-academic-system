@@ -51,3 +51,10 @@ describe("module catalogue", () => {
     expect(cleanDisabled(["analysis", "nope", "analysis", "promotion"])).toEqual(["analysis", "promotion"]);
   });
 });
+
+describe("moduleForPath case handling", () => {
+  it("matches the same module whatever the letter case of the URL", () => {
+    expect(moduleForPath("/api/fees/summary")?.id).toBeDefined();
+    expect(moduleForPath("/API/Fees/summary")?.id).toBe(moduleForPath("/api/fees/summary")?.id);
+  });
+});

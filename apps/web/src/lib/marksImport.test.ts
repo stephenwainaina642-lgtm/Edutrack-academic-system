@@ -171,3 +171,14 @@ describe("importing performance levels", () => {
     expect(plan.updates.get("s1")).toMatchObject({ score: 62, status: "PRESENT" });
   });
 });
+
+describe("toCsv formula safety", () => {
+  it("prefixes text that a spreadsheet would run as a formula", () => {
+    expect(toCsv([["=HYPERLINK(\"http://x\")", "+cmd", "-cmd", "@SUM(A1)"]])).toBe(
+      `"'=HYPERLINK(""http://x"")",'+cmd,'-cmd,'@SUM(A1)`,
+    );
+  });
+  it("leaves ordinary text and numbers alone", () => {
+    expect(toCsv([["Amina", 85, -5, "+254700000000", "-12", "0712 345 678"]])).toBe("Amina,85,-5,+254700000000,-12,0712 345 678");
+  });
+});

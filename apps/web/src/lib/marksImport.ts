@@ -34,9 +34,20 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((cell) => cell.trim() !== ""));
 }
 
+/**
+ * Spreadsheet programs run a cell that starts with = + - @ (or a tab or return) as a formula, so a
+ * learner or staff name typed as "=HYPERLINK(...)" could act when someone opens an export. Text like
+ * that gets a leading apostrophe; plain numbers, such as -5 or +254700000000, are left alone.
+ */
+export function neutraliseFormula(s: string): string {
+  if (!/^[=+\-@\t\r]/.test(s)) return s;
+  if (/^[+-]?\d+(\.\d+)?$/.test(s)) return s;
+  return `'${s}`;
+}
+
 export function toCsv(rows: (string | number | null)[][]): string {
   const esc = (v: string | number | null) => {
-    const s = v === null ? "" : String(v);
+    const s = v === null ? "" : typeof v === "number" ? String(v) : neutraliseFormula(v);
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return rows.map((r) => r.map(esc).join(",")).join("\r\n");

@@ -8,7 +8,7 @@ import { applySchoolType } from "../services/onboarding.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf } from "../middleware/auth.js";
 import { CBE_DEFAULT_BOUNDARIES, KCSE_DEFAULT_BOUNDARIES } from "../services/grading.js";
-import { LEADERSHIP, canCreateRole } from "../services/permissions.js";
+import { LEADERSHIP, canCreateRole, canManageAccount } from "../services/permissions.js";
 
 export const setupRouter = Router();
 
@@ -142,6 +142,10 @@ setupRouter.post(
     const data = subjectSchema.parse(req.body);
     const exists = await prisma.subject.findUnique({ where: { schoolId_code: { schoolId, code: data.code } } });
     if (exists) return res.status(409).json({ error: "A subject with that code already exists" });
+    if (data.departmentId) {
+      const dept = await prisma.department.findFirst({ where: { id: data.departmentId, schoolId }, select: { id: true } });
+      if (!dept) return res.status(400).json({ error: "Department not found" });
+    }
     const subject = await prisma.subject.create({
       data: { ...data, departmentId: data.departmentId || null, schoolId },
     });
@@ -159,6 +163,10 @@ setupRouter.patch(
     const data = subjectSchema.partial().parse(req.body);
     const found = await prisma.subject.findFirst({ where: { id: req.params.id, schoolId } });
     if (!found) return res.status(404).json({ error: "Subject not found" });
+    if (data.departmentId) {
+      const dept = await prisma.department.findFirst({ where: { id: data.departmentId, schoolId }, select: { id: true } });
+      if (!dept) return res.status(400).json({ error: "Department not found" });
+    }
     const subject = await prisma.subject.update({
       where: { id: found.id },
       data: { ...data, departmentId: data.departmentId === "" ? null : data.departmentId },
@@ -231,6 +239,9 @@ setupRouter.patch(
     const body = staffPatchSchema.parse(req.body);
     const found = await prisma.user.findFirst({ where: { id: req.params.id, schoolId } });
     if (!found) return res.status(404).json({ error: "User not found" });
+    if (!canManageAccount(req.user!.role, found.role)) {
+      return res.status(403).json({ error: "Only the principal or school administrator can change administrator accounts" });
+    }
     if (body.active === false && found.id === req.user!.id) {
       return res.status(400).json({ error: "You cannot deactivate your own account" });
     }
@@ -268,6 +279,9 @@ setupRouter.post(
     if (!schoolId) return;
     const found = await prisma.user.findFirst({ where: { id: req.params.id, schoolId } });
     if (!found) return res.status(404).json({ error: "User not found" });
+    if (!canManageAccount(req.user!.role, found.role)) {
+      return res.status(403).json({ error: "Only the principal or school administrator can reset an administrator's password" });
+    }
     if (found.id === req.user!.id) return res.status(400).json({ error: "Use Change password for your own account" });
     const temporaryPassword = generateTempPassword();
     await prisma.user.update({

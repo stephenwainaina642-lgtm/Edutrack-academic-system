@@ -32,3 +32,15 @@ describe("AttemptLimiter", () => {
     expect(l.retryAfterSeconds("a", 1)).toBe(0);
   });
 });
+
+describe("AttemptLimiter.forgive", () => {
+  it("takes back the latest failure only", () => {
+    const l = new AttemptLimiter(2, 60_000);
+    l.fail("k", 1000);
+    l.fail("k", 1001);
+    expect(l.retryAfterSeconds("k", 1002)).toBeGreaterThan(0);
+    l.forgive("k");
+    expect(l.retryAfterSeconds("k", 1002)).toBe(0);
+    l.forgive("missing");
+  });
+});

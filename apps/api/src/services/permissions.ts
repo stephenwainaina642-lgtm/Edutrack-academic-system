@@ -45,3 +45,13 @@ export function canCreateRole(creator: Role, target: Role): boolean {
   if (PRIVILEGED_ROLES.includes(target)) return ACCOUNT_OWNERS.includes(creator);
   return true;
 }
+
+/**
+ * Whether the actor may change an existing account (reset its password, deactivate it).
+ * Without this a deputy could reset the principal's password and sign in as them.
+ */
+export function canManageAccount(actor: Role, targetRole: Role): boolean {
+  if (actor === "SUPER_ADMIN") return true;
+  if (PRIVILEGED_ROLES.includes(targetRole)) return ACCOUNT_OWNERS.includes(actor);
+  return true;
+}

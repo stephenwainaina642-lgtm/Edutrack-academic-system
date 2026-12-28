@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACADEMIC_OFFICE, LEADERSHIP, LEARNER_ADMIN, MARK_ENTRY, REPORT_REVIEWERS, RESULT_VIEWERS, canCreateRole, isAssignmentScoped } from "./permissions.js";
+import { ACADEMIC_OFFICE, LEADERSHIP, LEARNER_ADMIN, MARK_ENTRY, REPORT_REVIEWERS, RESULT_VIEWERS, canCreateRole, canManageAccount, isAssignmentScoped } from "./permissions.js";
 
 describe("role groups", () => {
   it("lets a registrar admit learners but not enter marks, see results or run exams", () => {
@@ -43,5 +43,21 @@ describe("canCreateRole", () => {
   it("stops a teacher or HOD from creating privileged accounts", () => {
     expect(canCreateRole("TEACHER", "PRINCIPAL")).toBe(false);
     expect(canCreateRole("HOD", "SCHOOL_ADMIN")).toBe(false);
+  });
+});
+
+describe("canManageAccount", () => {
+  it("lets only the principal or school administrator manage administrator accounts", () => {
+    expect(canManageAccount("DEPUTY_PRINCIPAL", "PRINCIPAL")).toBe(false);
+    expect(canManageAccount("DEPUTY_PRINCIPAL", "SCHOOL_ADMIN")).toBe(false);
+    expect(canManageAccount("DIRECTOR_OF_STUDIES", "PRINCIPAL")).toBe(false);
+    expect(canManageAccount("PRINCIPAL", "SCHOOL_ADMIN")).toBe(true);
+    expect(canManageAccount("SCHOOL_ADMIN", "PRINCIPAL")).toBe(true);
+    expect(canManageAccount("SUPER_ADMIN", "PRINCIPAL")).toBe(true);
+  });
+  it("lets leadership manage everyone else", () => {
+    expect(canManageAccount("DEPUTY_PRINCIPAL", "TEACHER")).toBe(true);
+    expect(canManageAccount("DEPUTY_PRINCIPAL", "BURSAR")).toBe(true);
+    expect(canManageAccount("DEPUTY_PRINCIPAL", "DEPUTY_PRINCIPAL")).toBe(true);
   });
 });

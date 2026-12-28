@@ -34,6 +34,14 @@ export class AttemptLimiter {
     }
   }
 
+  /** Removes the most recent failure, used when an attempt that was counted in advance turns out to be fine. */
+  forgive(key: string): void {
+    const list = this.hits.get(key);
+    if (!list) return;
+    list.pop();
+    if (list.length === 0) this.hits.delete(key);
+  }
+
   reset(key: string): void {
     this.hits.delete(key);
   }

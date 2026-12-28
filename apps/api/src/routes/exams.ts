@@ -227,6 +227,7 @@ examsRouter.patch(
 /** Submission progress per subject: how many learners are present, absent, exempt or missing. */
 examsRouter.get(
   "/:examId/progress",
+  requireRole(...RESULT_VIEWERS),
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
@@ -287,6 +288,7 @@ examsRouter.get(
 /** Student results with grades, mean, points and ranks. Optional ?streamId and ?passMark. */
 examsRouter.get(
   "/:examId/results",
+  requireRole(...RESULT_VIEWERS),
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
@@ -299,6 +301,7 @@ examsRouter.get(
 /** Per-subject analysis: mean, range, pass rate, grade distribution, absent/missing counts. */
 examsRouter.get(
   "/:examId/analysis",
+  requireRole(...RESULT_VIEWERS),
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;

@@ -83,7 +83,9 @@ export const MODULES: ModuleDef[] = [
 export const MODULE_IDS = MODULES.map((m) => m.id);
 
 export function moduleForPath(path: string): ModuleDef | null {
-  return MODULES.find((m) => m.paths.some((re) => re.test(path))) ?? null;
+  // Express routes are case-insensitive, so "/API/Fees" reaches the fees router; match the same way.
+  const p = path.toLowerCase();
+  return MODULES.find((m) => m.paths.some((re) => re.test(p))) ?? null;
 }
 
 /** Keeps only known module ids, once each. */
