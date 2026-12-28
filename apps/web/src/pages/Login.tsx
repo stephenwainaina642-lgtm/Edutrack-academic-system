@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { Icon } from "../components/Icon";
 import { Notice } from "../components/ui";
 import { useAuth } from "../lib/auth";
@@ -95,6 +96,9 @@ export function Login() {
           {(error || notice) && <Notice>{error ?? notice}</Notice>}
           <button disabled={busy}>{busy ? "Signing in..." : "Sign in"}</button>
           <p className="help">Forgot your password? Ask your school administrator to reset it.</p>
+          <p className="help">
+            Teaching on your own, not through a school? <Link to="/teacher-signup">Start a free trial</Link>.
+          </p>
         </form>
       </main>
     </div>

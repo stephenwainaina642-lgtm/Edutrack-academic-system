@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { config } from "../config.js";
+import { subscriptionState } from "../services/billing.js";
 import { prisma } from "../lib/prisma.js";
 
 export type Role =
@@ -28,6 +29,10 @@ declare global {
       user?: AuthUser;
       /** Optional modules switched off for the caller's school. */
       disabledModules?: string[];
+      /** SCHOOL, or INDEPENDENT_TEACHER for a personal workspace. */
+      accountType?: string;
+      /** For independent teachers: where the free trial or paid time stands. */
+      subscriptionState?: "TRIAL" | "ACTIVE" | "EXPIRED";
     }
   }
 }
@@ -61,7 +66,9 @@ async function verify(req: Request, res: Response, next: NextFunction, allowPass
       schoolId: true,
       active: true,
       mustChangePassword: true,
-      school: { select: { status: true, disabledModules: true } },
+      school: {
+        select: { status: true, disabledModules: true, accountType: true, subscription: { select: { trialEndsAt: true, paidUntil: true } } },
+      },
     },
   });
   if (!user || !user.active) {
@@ -81,6 +88,11 @@ async function verify(req: Request, res: Response, next: NextFunction, allowPass
   }
   req.user = { id: user.id, role: user.role, schoolId: user.schoolId };
   req.disabledModules = user.school?.disabledModules ?? [];
+  req.accountType = user.school?.accountType ?? "SCHOOL";
+  if (req.accountType === "INDEPENDENT_TEACHER") {
+    // A personal workspace with no subscription record is treated as expired, never as free.
+    req.subscriptionState = user.school?.subscription ? subscriptionState(user.school.subscription).state : "EXPIRED";
+  }
   next();
 }
 

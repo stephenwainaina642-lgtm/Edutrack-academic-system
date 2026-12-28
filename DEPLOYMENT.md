@@ -236,3 +236,29 @@ After changing `.env`, run `docker compose -f docker-compose.prod.yml up -d` to 
   on `https://your-domain/api/health` covers the last one in minutes.
 - The demo accounts and their public password must never exist on a production server. The API will not
   load them when `NODE_ENV=production`.
+
+## Independent teachers and M-Pesa payments
+
+Anyone can open `/teacher-signup`, start a free trial and get a personal workspace (one user, no staff,
+with the school-only modules off). When the trial ends the workspace turns read-only: records can still be
+opened and downloaded, but nothing can be added until they pay for a term.
+
+Set these in your host's environment (never in the repository). Payments stay off until the price is set.
+
+| Variable | Meaning |
+| --- | --- |
+| `TEACHER_TERM_PRICE_KES` | Price of one term in shillings. Required before the Pay button works. |
+| `TEACHER_TRIAL_DAYS` | Free trial length. Default 14. |
+| `TEACHER_TERM_DAYS` | Days of access one payment buys. Default 90. |
+| `MPESA_ENV` | `sandbox` while testing, then `production`. |
+| `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET` | From your app on the Safaricom Daraja portal. |
+| `MPESA_SHORTCODE`, `MPESA_PASSKEY` | Your paybill or till number and its Lipa na M-Pesa passkey. |
+| `MPESA_TRANSACTION_TYPE`, `MPESA_PARTY_B` | Only for a till: `CustomerBuyGoodsOnline` and the till number. |
+| `MPESA_CALLBACK_SECRET` | A long random string. Safaricom reports each payment to `https://YOUR-SITE/api/webhooks/mpesa/<that string>`. |
+
+How a payment is protected: the callback address contains the secret; the checkout id must match a payment the
+server started; the amount paid must equal the price asked; each M-Pesa receipt can be used once; and if the
+callback is late the server asks Safaricom directly.
+
+Test in the Daraja sandbox first. The platform console shows each independent teacher with their trial or paid
+days, and **Add days** gives time for a cash or bank payment or a goodwill extension.

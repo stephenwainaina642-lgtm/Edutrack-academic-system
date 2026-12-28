@@ -7,6 +7,7 @@ import { AttemptLimiter } from "../lib/rateLimit.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf, signToken, type Role } from "../middleware/auth.js";
 import { LEADERSHIP, canCreateRole } from "../services/permissions.js";
+import { schoolsOnly } from "../middleware/subscription.js";
 import { INVITABLE_ROLES, expiryFrom, hashToken, inviteStatus, newInviteToken, passwordProblem, roleFromLabel } from "../services/invites.js";
 
 const ROLES = INVITABLE_ROLES as [Role, ...Role[]];
@@ -67,6 +68,8 @@ export async function issueInvite(params: {
 
 /** Used by a school's administrators. */
 export const inviteAdminRouter = Router();
+// A personal workspace has one user, so there is nobody to invite.
+inviteAdminRouter.use(schoolsOnly);
 inviteAdminRouter.use(requireRole(...LEADERSHIP));
 
 inviteAdminRouter.get(

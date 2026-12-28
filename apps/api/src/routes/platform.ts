@@ -1,3 +1,4 @@
+import { extendPaidUntil, subscriptionState } from "../services/billing.js";
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
@@ -58,7 +59,7 @@ platformRouter.get(
     const [schools, logins] = await Promise.all([
       prisma.school.findMany({
         orderBy: { createdAt: "desc" },
-        include: { _count: { select: { students: true, users: true, exams: true } } },
+        include: { _count: { select: { students: true, users: true, exams: true } }, subscription: { select: { trialEndsAt: true, paidUntil: true } } },
       }),
       prisma.user.groupBy({ by: ["schoolId"], where: { schoolId: { not: null } }, _max: { lastLoginAt: true } }),
     ]);
@@ -76,6 +77,8 @@ platformRouter.get(
         contactEmail: s.contactEmail,
         contactPhone: s.contactPhone,
         disabledModules: s.disabledModules,
+        accountType: s.accountType,
+        subscription: s.subscription ? { ...subscriptionState(s.subscription), trialEndsAt: s.subscription.trialEndsAt, paidUntil: s.subscription.paidUntil } : null,
         createdAt: s.createdAt,
         students: s._count.students,
         staff: s._count.users,
@@ -83,6 +86,22 @@ platformRouter.get(
         lastLoginAt: lastLogin.get(s.id) ?? null,
       })),
     });
+  }),
+);
+
+const grantSchema = z.object({ days: z.number().int().min(1).max(366) });
+
+/** Adds paid days to an independent teacher, for a bank or cash payment, a goodwill extension or testing. */
+platformRouter.post(
+  "/schools/:id/subscription/grant",
+  asyncHandler(async (req, res) => {
+    const { days } = grantSchema.parse(req.body);
+    const sub = await prisma.subscription.findUnique({ where: { schoolId: req.params.id } });
+    if (!sub) return res.status(404).json({ error: "That school has no subscription (it is not an independent teacher)" });
+    const paidUntil = extendPaidUntil(sub, days);
+    await prisma.subscription.update({ where: { schoolId: sub.schoolId }, data: { paidUntil } });
+    await audit({ schoolId: sub.schoolId, userId: req.user!.id, action: "billing.granted", entity: "School", entityId: sub.schoolId, metadata: { days } });
+    res.json({ paidUntil, ...subscriptionState({ trialEndsAt: sub.trialEndsAt, paidUntil }) });
   }),
 );
 

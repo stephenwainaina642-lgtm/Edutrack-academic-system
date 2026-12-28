@@ -6,6 +6,8 @@ import { AcceptInvite } from "./pages/AcceptInvite";
 import { ClassAnalysis } from "./pages/ClassAnalysis";
 import { ClassRecords } from "./pages/ClassRecords";
 import { Timetable } from "./pages/Timetable";
+import { Billing } from "./pages/Billing";
+import { TeacherSignup } from "./pages/TeacherSignup";
 import { Fees } from "./pages/Fees";
 import { Boarding } from "./pages/Boarding";
 import { Classes } from "./pages/Classes";
@@ -34,6 +36,7 @@ export function App() {
     return (
       <Routes>
         <Route path="accept-invite" element={<AcceptInvite />} />
+        <Route path="teacher-signup" element={<TeacherSignup />} />
         <Route path="*" element={<Login />} />
       </Routes>
     );
@@ -57,6 +60,7 @@ export function App() {
       <Route path="accept-invite" element={<AcceptInvite />} />
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
+        <Route path="billing" element={<Billing />} />
         <Route path="marks" element={<Marks />} />
         <Route path="results" element={<Results />} />
         <Route path="term-reports" element={<TermReports />} />

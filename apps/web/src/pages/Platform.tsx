@@ -24,6 +24,8 @@ interface PlatformSchool {
   exams: number;
   lastLoginAt: string | null;
   disabledModules?: string[];
+  accountType?: "SCHOOL" | "INDEPENDENT_TEACHER";
+  subscription?: { state: "TRIAL" | "ACTIVE" | "EXPIRED"; daysLeft: number; endsAt: string } | null;
 }
 interface Overview {
   weeklyActive: number;
@@ -477,7 +479,34 @@ function SchoolRow({
           <strong>{s.name}</strong>
           <div className="muted small">{[s.code, s.county].filter(Boolean).join(", ")}</div>
         </td>
-        <td>{s.schoolType ? schoolTypeLabel(s.schoolType) : s.curriculum === "CBC_CBE" ? "CBC / CBE" : "8-4-4"}</td>
+        <td>
+          {s.schoolType ? schoolTypeLabel(s.schoolType) : s.curriculum === "CBC_CBE" ? "CBC / CBE" : "8-4-4"}
+          {s.accountType === "INDEPENDENT_TEACHER" && (
+            <div className="small">
+              <span className="badge-soft" style={{ marginLeft: 0 }}>
+                Independent teacher
+              </span>{" "}
+              <span className="muted">
+                {s.subscription ? (s.subscription.state === "EXPIRED" ? "expired" : `${s.subscription.state === "TRIAL" ? "trial" : "paid"}, ${s.subscription.daysLeft} days left`) : "no subscription"}
+              </span>{" "}
+              <button
+                className="link"
+                onClick={async () => {
+                  const days = Number(window.prompt("Add how many paid days to this teacher? (1 to 366)", "90"));
+                  if (!Number.isInteger(days) || days < 1 || days > 366) return;
+                  try {
+                    await api(`/platform/schools/${s.id}/subscription/grant`, { method: "POST", body: JSON.stringify({ days }) });
+                    onChanged();
+                  } catch (e) {
+                    window.alert(e instanceof Error ? e.message : "Could not add days");
+                  }
+                }}
+              >
+                Add days
+              </button>
+            </div>
+          )}
+        </td>
         <td className="num">{s.students}</td>
         <td className="num">{s.staff}</td>
         <td className="num">{s.exams}</td>

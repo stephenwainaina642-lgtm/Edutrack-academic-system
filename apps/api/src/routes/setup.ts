@@ -8,6 +8,7 @@ import { applySchoolType } from "../services/onboarding.js";
 import { asyncHandler } from "../middleware/error.js";
 import { requireRole, schoolOf } from "../middleware/auth.js";
 import { CBE_DEFAULT_BOUNDARIES, KCSE_DEFAULT_BOUNDARIES } from "../services/grading.js";
+import { schoolsOnly } from "../middleware/subscription.js";
 import { LEADERSHIP, canCreateRole, canManageAccount } from "../services/permissions.js";
 
 export const setupRouter = Router();
@@ -191,6 +192,7 @@ const teacherSchema = z.object({
 
 setupRouter.post(
   "/teachers",
+  schoolsOnly,
   admin,
   asyncHandler(async (req, res) => {
     const schoolId = schoolOf(req, res);

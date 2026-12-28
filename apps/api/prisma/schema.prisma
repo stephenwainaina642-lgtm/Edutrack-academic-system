@@ -15,6 +15,19 @@ enum SchoolStatus {
   SUSPENDED
 }
 
+/// A school is a normal tenant. An independent teacher gets a personal workspace of the same shape,
+/// with one user, and pays for it themselves.
+enum AccountType {
+  SCHOOL
+  INDEPENDENT_TEACHER
+}
+
+enum BillingStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
 enum Role {
   SUPER_ADMIN
   SCHOOL_ADMIN
@@ -186,6 +199,10 @@ model School {
 
   // Optional modules the platform has switched off for this school. Empty means everything is on.
   disabledModules String[] @default([])
+
+  accountType     AccountType @default(SCHOOL)
+  subscription    Subscription?
+  billingPayments BillingPayment[]
 
   users           User[]
   departments     Department[]
@@ -785,4 +802,37 @@ model ExeatRequest {
   createdAt    DateTime    @default(now())
 
   @@index([schoolId, status])
+}
+
+
+/// Access period of an independent teacher. Access runs to the later of the trial end and paidUntil.
+model Subscription {
+  schoolId    String    @id
+  school      School    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  trialEndsAt DateTime
+  paidUntil   DateTime?
+  /// Mobile number (2547XXXXXXXX) that claimed the free trial. One trial per number.
+  phone       String    @unique
+  createdAt   DateTime  @default(now())
+}
+
+/// One M-Pesa STK push for a subscription term.
+model BillingPayment {
+  id                String        @id @default(cuid())
+  schoolId          String
+  school            School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  userId            String
+  phone             String
+  amount            Int
+  daysGranted       Int
+  status            BillingStatus @default(PENDING)
+  merchantRequestId String?
+  checkoutRequestId String?       @unique
+  mpesaReceipt      String?       @unique
+  resultCode        Int?
+  resultDesc        String?
+  createdAt         DateTime      @default(now())
+  paidAt            DateTime?
+
+  @@index([schoolId, createdAt])
 }

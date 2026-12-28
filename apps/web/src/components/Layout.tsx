@@ -4,7 +4,9 @@ import { roleLabel, useAuth, type Role } from "../lib/auth";
 import { schoolTypeLabel } from "../lib/schoolTypes";
 import { ACADEMIC_OFFICE, BOARDING_OFFICE, FEE_OFFICE, LEADERSHIP, LEARNER_ADMIN, MARK_ENTRY, RECORD_KEEPERS, REPORT_USERS, RESULT_VIEWERS } from "../lib/permissions";
 import { moduleOn, type ModuleId } from "../lib/modules";
+import { api } from "../lib/api";
 import { Icon } from "./Icon";
+import { Notice } from "./ui";
 import { NotificationBell } from "./NotificationBell";
 
 interface NavItem {
@@ -16,6 +18,31 @@ interface NavItem {
   cbcOnly?: boolean;
   /** Hidden when the platform has switched this module off for the school. */
   module?: ModuleId;
+  /** Shown only in an independent teacher's personal workspace. */
+  independentOnly?: boolean;
+  /** Hidden in a personal workspace, which has one user. */
+  schoolsOnly?: boolean;
+}
+
+/** Shows an independent teacher how much of the trial or subscription is left, and warns when it has ended. */
+function SubscriptionBanner() {
+  const [s, setS] = useState<{ state: "TRIAL" | "ACTIVE" | "EXPIRED"; daysLeft: number } | null>(null);
+  const location = useLocation();
+  useEffect(() => {
+    api<{ state: "TRIAL" | "ACTIVE" | "EXPIRED"; daysLeft: number }>("/billing/status").then(setS).catch(() => setS(null));
+  }, [location.pathname]);
+  if (!s || (s.state === "ACTIVE" && s.daysLeft > 14)) return null;
+  const text =
+    s.state === "EXPIRED"
+      ? "Your access has ended. You can still view and download your records. Subscribe to add or change them."
+      : s.state === "TRIAL"
+        ? `Free trial: ${s.daysLeft} day${s.daysLeft === 1 ? "" : "s"} left.`
+        : `Your subscription ends in ${s.daysLeft} day${s.daysLeft === 1 ? "" : "s"}.`;
+  return (
+    <Notice kind={s.state === "EXPIRED" ? "error" : "info"}>
+      {text} <NavLink to="/billing">Subscription</NavLink>
+    </Notice>
+  );
 }
 
 const GROUPS: { label: string; items: NavItem[] }[] = [
@@ -47,7 +74,8 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
       { to: "/fees", label: "School fees", icon: "award", roles: FEE_OFFICE, module: "fees" },
       { to: "/boarding", label: "Boarding", icon: "school", roles: BOARDING_OFFICE, module: "boarding" },
       { to: "/reports", label: "Teacher reports", icon: "file", roles: REPORT_USERS, module: "teacher_reports" },
-      { to: "/staff", label: "Staff and invitations", icon: "users", roles: LEADERSHIP },
+      { to: "/billing", label: "Subscription", icon: "award", independentOnly: true },
+      { to: "/staff", label: "Staff and invitations", icon: "users", roles: LEADERSHIP, schoolsOnly: true },
       { to: "/classes", label: "Classes and teachers", icon: "school", roles: LEADERSHIP },
       { to: "/promotion", label: "Year-end promotion", icon: "up", roles: LEADERSHIP, module: "promotion" },
       { to: "/school-profile", label: "School profile", icon: "shield", roles: LEADERSHIP },
@@ -67,12 +95,14 @@ export function Layout() {
   const location = useLocation();
   useEffect(() => setOpen(false), [location.pathname]);
 
+  const solo = user?.school?.accountType === "INDEPENDENT_TEACHER";
+
   // Platform administrators are not part of any school, so they only get the platform console.
   const groups = (user?.role === "SUPER_ADMIN" ? PLATFORM_GROUPS : GROUPS)
     .map((g) => ({
       ...g,
       items: g.items.filter(
-        (i) => (!i.roles || (user && i.roles.includes(user.role))) && (!i.cbcOnly || user?.school?.curriculum === "CBC_CBE") && (!i.module || moduleOn(user, i.module)),
+        (i) => (!i.roles || (user && i.roles.includes(user.role))) && (!i.cbcOnly || user?.school?.curriculum === "CBC_CBE") && (!i.module || moduleOn(user, i.module)) && (!i.independentOnly || solo) && (!i.schoolsOnly || !solo),
       ),
     }))
     .filter((g) => g.items.length > 0);
@@ -140,6 +170,7 @@ export function Layout() {
           {user?.role !== "SUPER_ADMIN" && <NotificationBell />}
         </div>
         <main className="content">
+          {solo && <SubscriptionBanner />}
           <Outlet />
         </main>
       </div>

@@ -23,6 +23,9 @@ import { webhooksRouter } from "./routes/webhooks.js";
 import { reportsRouter } from "./routes/reports.js";
 import { studentsRouter } from "./routes/students.js";
 import { timetableRouter } from "./routes/timetable.js";
+import { billingRouter } from "./routes/billing.js";
+import { teacherSignupRouter } from "./routes/teacherSignup.js";
+import { subscriptionGate } from "./middleware/subscription.js";
 import { mountWeb } from "./staticWeb.js";
 
 export function createApp() {
@@ -39,9 +42,12 @@ export function createApp() {
   app.use("/api/auth", authRouter);
   app.use("/api/invite", publicInviteRouter);
   app.use("/api/webhooks", webhooksRouter);
+  app.use("/api/public", teacherSignupRouter);
 
   app.use("/api", authenticate);
   app.use("/api", moduleGate);
+  app.use("/api", subscriptionGate);
+  app.use("/api/billing", billingRouter);
   app.use("/api/dashboard", dashboardRouter);
   app.use("/api/students", studentsRouter);
   app.use("/api/exams", examsRouter);

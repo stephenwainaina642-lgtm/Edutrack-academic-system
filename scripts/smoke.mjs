@@ -86,5 +86,54 @@ if (superadmin) {
   check("platform admin has no school data", students.status !== 200 || (Array.isArray(students.json) && students.json.length === 0), `status ${students.status}`);
 }
 
+// ---- Independent teachers --------------------------------------------------------------------
+{
+  const stamp = Date.now();
+  const phone = `07${String(stamp).slice(-8)}`;
+  const body = { firstName: "Solo", lastName: "Teacher", email: `solo${stamp}@example.test`, phone, password: "Sup3rSecret99", schoolType: "PRIMARY" };
+  const made = await call("/api/public/teacher-signup", { method: "POST", body });
+  check("an independent teacher can sign up", made.status === 201 && typeof made.json?.token === "string", `status ${made.status} ${JSON.stringify(made.json)?.slice(0, 200)}`);
+  const solo = made.json?.token;
+  if (solo) {
+    const me = await call("/api/auth/me", { token: solo });
+    check("independent teacher is signed in to a personal workspace", me.status === 200 && me.json?.user?.school?.accountType === "INDEPENDENT_TEACHER" && me.json?.user?.mustChangePassword === false, `status ${me.status} ${JSON.stringify(me.json)?.slice(0, 200)}`);
+    const st = await call("/api/billing/status", { token: solo });
+    check("independent teacher starts on a free trial", st.status === 200 && st.json?.state === "TRIAL" && st.json?.daysLeft > 0, `status ${st.status} ${JSON.stringify(st.json)?.slice(0, 200)}`);
+    const pay = await call("/api/billing/pay", { method: "POST", token: solo, body: {} });
+    check("paying is refused cleanly while M-Pesa is not configured", pay.status === 503, `status ${pay.status}`);
+    for (const path of ["/api/students", "/api/exams", "/api/dashboard"]) {
+      const r = await call(path, { token: solo });
+      check(`independent teacher GET ${path}`, r.status === 200, `status ${r.status} ${JSON.stringify(r.json)?.slice(0, 160)}`);
+    }
+    const staff = await call("/api/setup/teachers", { method: "POST", token: solo, body: { email: `x${stamp}@example.test`, firstName: "A", lastName: "B" } });
+    check("an independent teacher cannot add staff", staff.status === 403, `status ${staff.status}`);
+    const invites = await call("/api/invites", { token: solo });
+    check("an independent teacher has no invitations", invites.status === 403, `status ${invites.status}`);
+    const fees = await call("/api/fees/balances", { token: solo });
+    check("school-only modules are off for an independent teacher", fees.status === 403, `status ${fees.status}`);
+    const school = await call("/api/platform/schools", { token: solo });
+    check("an independent teacher cannot open the platform console", school.status === 403, `status ${school.status}`);
+  }
+  const again = await call("/api/public/teacher-signup", { method: "POST", body: { ...body, email: `other${stamp}@example.test` } });
+  check("the same phone number cannot claim a second trial", again.status === 409, `status ${again.status}`);
+  const weak = await call("/api/public/teacher-signup", { method: "POST", body: { ...body, email: `weak${stamp}@example.test`, phone: `07${String(stamp + 1).slice(-8)}`, password: "short" } });
+  check("a weak password is refused at sign-up", weak.status === 400, `status ${weak.status}`);
+  if (principal) {
+    const r = await call("/api/billing/status", { token: principal });
+    check("a school account has no subscription page", r.status === 404, `status ${r.status}`);
+  }
+  if (superadmin) {
+    const list = await call("/api/platform/schools", { token: superadmin });
+    const row = list.json?.schools?.find((x) => x.accountType === "INDEPENDENT_TEACHER");
+    check("platform console lists independent teachers with their trial", !!row && row.subscription?.state === "TRIAL", `status ${list.status}`);
+    if (row) {
+      const g = await call(`/api/platform/schools/${row.id}/subscription/grant`, { method: "POST", token: superadmin, body: { days: 90 } });
+      check("platform admin can add paid days", g.status === 200 && g.json?.state === "ACTIVE", `status ${g.status} ${JSON.stringify(g.json)?.slice(0, 160)}`);
+    }
+  }
+  const hook = await call("/api/webhooks/mpesa/not-the-secret", { method: "POST", body: {} });
+  check("the M-Pesa callback is switched off without a secret", hook.status === 404, `status ${hook.status}`);
+}
+
 console.log(failures === 0 ? "\nAll checks passed." : `\n${failures} check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

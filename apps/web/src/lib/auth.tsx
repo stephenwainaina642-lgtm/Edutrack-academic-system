@@ -37,7 +37,7 @@ export interface User {
   role: Role;
   schoolId: string | null;
   mustChangePassword?: boolean;
-  school?: { name: string; curriculum: "KCSE_844" | "CBC_CBE"; schoolType?: SchoolType; disabledModules?: string[] } | null;
+  school?: { name: string; curriculum: "KCSE_844" | "CBC_CBE"; schoolType?: SchoolType; disabledModules?: string[]; accountType?: "SCHOOL" | "INDEPENDENT_TEACHER" } | null;
 }
 
 interface AuthState {

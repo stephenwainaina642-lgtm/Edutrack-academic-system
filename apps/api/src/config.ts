@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { productionProblems } from "./configCheck.js";
+import { readBillingSettings } from "./services/billing.js";
 
 // On Render the public address is provided automatically as RENDER_EXTERNAL_URL.
 const publicOrigin = process.env.CORS_ORIGIN || process.env.RENDER_EXTERNAL_URL;
@@ -39,5 +40,20 @@ export const config = {
     smtpUser: process.env.SMTP_USER ?? "",
     smtpPass: process.env.SMTP_PASS ?? "",
     mailFrom: process.env.MAIL_FROM ?? "",
+  },
+  // Independent teachers: free trial length, days per paid term and the price of a term.
+  billing: readBillingSettings(process.env),
+  // M-Pesa Daraja STK push. Leave unset and teachers see that payments are not switched on yet.
+  mpesa: {
+    env: process.env.MPESA_ENV === "production" ? ("production" as const) : ("sandbox" as const),
+    consumerKey: process.env.MPESA_CONSUMER_KEY ?? "",
+    consumerSecret: process.env.MPESA_CONSUMER_SECRET ?? "",
+    shortcode: process.env.MPESA_SHORTCODE ?? "",
+    passkey: process.env.MPESA_PASSKEY ?? "",
+    // Paybill, or BuyGoodsOnline for a till number (then also set MPESA_PARTY_B to the till).
+    transactionType: process.env.MPESA_TRANSACTION_TYPE === "CustomerBuyGoodsOnline" ? "CustomerBuyGoodsOnline" : "CustomerPayBillOnline",
+    partyB: process.env.MPESA_PARTY_B ?? "",
+    // Long random string in the callback address; without it the callback is switched off.
+    callbackSecret: process.env.MPESA_CALLBACK_SECRET ?? "",
   },
 };
