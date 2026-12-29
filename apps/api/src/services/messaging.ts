@@ -127,6 +127,25 @@ export function parseDeliveryReport(body: unknown): DeliveryReport | null {
   return { providerRef: id, state: "FAILED", error: reason ?? `Network reported ${status}` };
 }
 
+/** Most SMS one school may send in a day, across results and fee reminders. Set SMS_DAILY_CAP to change it. */
+export function dailySmsCap(env: Record<string, string | undefined> = process.env): number {
+  const n = Number(env.SMS_DAILY_CAP);
+  return Number.isFinite(n) && n >= 0 && n <= 100_000 && env.SMS_DAILY_CAP !== undefined && env.SMS_DAILY_CAP !== "" ? Math.floor(n) : 2000;
+}
+
+/** How many of `wanted` messages still fit under the day's cap. */
+export function smsAllowance(usedToday: number, cap: number, wanted: number): { allowed: number; blocked: boolean } {
+  const room = Math.max(0, cap - usedToday);
+  return { allowed: Math.min(room, wanted), blocked: wanted > room };
+}
+
+/** Midnight at the start of today in Nairobi (UTC+3, no daylight saving). */
+export function startOfNairobiDay(now = new Date()): Date {
+  const shifted = new Date(now.getTime() + 3 * 60 * 60 * 1000);
+  shifted.setUTCHours(0, 0, 0, 0);
+  return new Date(shifted.getTime() - 3 * 60 * 60 * 1000);
+}
+
 /** Constant-time comparison for the callback secret. */
 export function secretMatches(given: unknown, expected: string): boolean {
   if (!expected || typeof given !== "string") return false;

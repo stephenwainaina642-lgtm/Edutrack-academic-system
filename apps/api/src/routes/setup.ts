@@ -59,6 +59,19 @@ setupRouter.get(
         },
       }),
     ]);
+    // Only leadership needs colleagues' email addresses and the school's contact details; everyone else gets names.
+    if (!LEADERSHIP.includes(req.user!.role) && req.user!.role !== "SUPER_ADMIN") {
+      const { contactEmail: _e, contactPhone: _p, suspendedReason: _s, ...publicSchool } = school ?? ({} as NonNullable<typeof school>);
+      return res.json({
+        school: school ? publicSchool : school,
+        classLevels,
+        subjects,
+        departments,
+        gradeScales,
+        academicYears,
+        staff: staff.map(({ email: _mail, ...rest }) => rest),
+      });
+    }
     res.json({ school, classLevels, subjects, departments, gradeScales, academicYears, staff });
   }),
 );

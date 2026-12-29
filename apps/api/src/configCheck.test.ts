@@ -5,6 +5,7 @@ const good = {
   NODE_ENV: "production",
   JWT_SECRET: "k3Jd8sLw0pQzVb7nXr2TfYh9UaMc4EeGi6OoRt1WyZu5BvNx",
   CORS_ORIGIN: "https://app.example.com",
+  TRUST_PROXY: "1",
   DATABASE_URL: "postgresql://edutrack:Zx9mQ2vLw8@db:5432/edutrack",
 };
 
@@ -37,5 +38,14 @@ describe("productionProblems", () => {
 
   it("reports every problem at once", () => {
     expect(productionProblems({ NODE_ENV: "production" }).length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("proxy setting", () => {
+  it("must be stated in production, as 1 or 0", () => {
+    const { TRUST_PROXY: _omit, ...without } = good;
+    expect(productionProblems(without).some((p) => p.includes("TRUST_PROXY"))).toBe(true);
+    expect(productionProblems({ ...good, TRUST_PROXY: "0" })).toEqual([]);
+    expect(productionProblems({ ...good, TRUST_PROXY: "yes" }).some((p) => p.includes("TRUST_PROXY"))).toBe(true);
   });
 });

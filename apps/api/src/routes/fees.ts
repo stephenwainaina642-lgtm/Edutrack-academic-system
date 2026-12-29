@@ -7,7 +7,7 @@ import { requireRole, schoolOf } from "../middleware/auth.js";
 import { FEE_OFFICE, FEE_STRUCTURE, LEADERSHIP } from "../services/permissions.js";
 import { schoolBalances } from "../services/feeBalances.js";
 import { REMINDER_MAX_NOTE, REMINDER_MAX_PER_SEND, planFeeReminders, smsLength } from "../services/feeReminders.js";
-import { sendSms, smsConfigured } from "../services/messaging.js";
+import { dailySmsCap, sendSms, smsAllowance, smsConfigured, startOfNairobiDay } from "../services/messaging.js";
 import {
   amountProblem,
   formatReceiptNo,
@@ -549,6 +549,12 @@ feesRouter.post(
       if (plan.items.length === 0) return res.status(400).json({ error: "There is nobody to remind with these settings." });
       if (plan.items.length > REMINDER_MAX_PER_SEND) {
         return res.status(400).json({ error: `That would send ${plan.items.length} reminders. Send one class at a time (limit ${REMINDER_MAX_PER_SEND}).` });
+      }
+
+      // One school cannot run up an unlimited SMS bill in a day, whether by mistake or by a stolen sign-in.
+      const usedToday = await prisma.messageLog.count({ where: { schoolId, channel: "SMS", createdAt: { gte: startOfNairobiDay() } } });
+      if (smsAllowance(usedToday, dailySmsCap(), plan.items.length).blocked) {
+        return res.status(429).json({ error: `This school has reached its daily SMS limit (${dailySmsCap()}). Try again tomorrow, or ask EduTrack support to raise it.` });
       }
 
       const counts = { sent: 0, failed: 0, dryRun: 0 };

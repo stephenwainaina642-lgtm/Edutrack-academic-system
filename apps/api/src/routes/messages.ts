@@ -16,6 +16,9 @@ import {
   sendSms,
   smsConfigured,
   type ResultMessageInput,
+  dailySmsCap,
+  smsAllowance,
+  startOfNairobiDay,
 } from "../services/messaging.js";
 import { ACADEMIC_OFFICE, LEADERSHIP } from "../services/permissions.js";
 
@@ -25,6 +28,7 @@ export const messagesRouter = Router();
 messagesRouter.use(requireRole(...ACADEMIC_OFFICE));
 
 const MAX_PER_SEND = 500;
+const sendingResults = new Set<string>();
 
 const bodySchema = z.object({
   examId: z.string().min(1),
@@ -154,6 +158,14 @@ messagesRouter.post(
     const schoolId = schoolOf(req, res);
     if (!schoolId) return;
     const input = bodySchema.parse(req.body);
+    // Sending again to people who already got a message costs money, so it stays with leadership.
+    if (input.resend && !LEADERSHIP.includes(req.user!.role) && req.user!.role !== "SUPER_ADMIN") {
+      return res.status(403).json({ error: "Only the principal, deputy or school administrator can send a message again" });
+    }
+    // One send at a time per school, so a double click or a second tab cannot message everyone twice.
+    if (sendingResults.has(schoolId)) return res.status(409).json({ error: "Messages are already being sent. Wait for them to finish." });
+    sendingResults.add(schoolId);
+    res.once("close", () => sendingResults.delete(schoolId));
     const plan = await buildPlan(schoolId, input);
     if (plan.error) return res.status(plan.error.code).json({ error: plan.error.message });
 
@@ -168,6 +180,13 @@ messagesRouter.post(
     }
     if (items.length > MAX_PER_SEND) {
       return res.status(400).json({ error: `That would send ${items.length} messages. Send one class at a time (limit ${MAX_PER_SEND}).` });
+    }
+
+    if (input.channel === "SMS") {
+      const usedToday = await prisma.messageLog.count({ where: { schoolId, channel: "SMS", createdAt: { gte: startOfNairobiDay() } } });
+      if (smsAllowance(usedToday, dailySmsCap(), items.length).blocked) {
+        return res.status(429).json({ error: `This school has reached its daily SMS limit (${dailySmsCap()}). Try again tomorrow, or ask EduTrack support to raise it.` });
+      }
     }
 
     const counts = { sent: 0, failed: 0, dryRun: 0 };

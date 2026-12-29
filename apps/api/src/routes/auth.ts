@@ -68,7 +68,7 @@ authRouter.post(
     ipLimiter.forgive(ipKey);
     await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     await audit({ schoolId: user.schoolId, userId: user.id, action: "auth.login", entity: "User", entityId: user.id });
-    const token = signToken({ id: user.id, role: user.role, schoolId: user.schoolId });
+    const token = signToken({ id: user.id, role: user.role, schoolId: user.schoolId }, user.passwordHash);
     res.json({
       token,
       user: {
@@ -119,11 +119,10 @@ authRouter.post(
     if (currentPassword === newPassword) {
       return res.status(400).json({ error: "Choose a password different from the current one" });
     }
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash: await bcrypt.hash(newPassword, 10), mustChangePassword: false },
-    });
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await prisma.user.update({ where: { id: user.id }, data: { passwordHash, mustChangePassword: false } });
     await audit({ schoolId: user.schoolId, userId: user.id, action: "auth.password_changed", entity: "User", entityId: user.id });
-    res.json({ ok: true });
+    // Every older sign-in stopped working with the old password, so hand back a fresh one for this device.
+    res.json({ ok: true, token: signToken({ id: user.id, role: user.role, schoolId: user.schoolId }, passwordHash) });
   }),
 );

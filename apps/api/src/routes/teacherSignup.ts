@@ -94,7 +94,7 @@ teacherSignupRouter.post(
         { timeout: 30_000, maxWait: 10_000 },
       );
       await audit({ schoolId: school.id, userId: admin!.id, action: "teacher.signup", entity: "School", entityId: school.id });
-      const token = signToken({ id: admin!.id, role: "SCHOOL_ADMIN", schoolId: school.id });
+      const token = signToken({ id: admin!.id, role: "SCHOOL_ADMIN", schoolId: school.id }, passwordHash);
       res.status(201).json({ token, trialEndsAt });
     } catch (e) {
       if (isUniqueViolation(e)) return res.status(409).json(taken);

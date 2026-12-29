@@ -93,12 +93,21 @@ if (superadmin) {
   const body = { firstName: "Solo", lastName: "Teacher", email: `solo${stamp}@example.test`, phone, password: "Sup3rSecret99", schoolType: "PRIMARY" };
   const made = await call("/api/public/teacher-signup", { method: "POST", body });
   check("an independent teacher can sign up", made.status === 201 && typeof made.json?.token === "string", `status ${made.status} ${JSON.stringify(made.json)?.slice(0, 200)}`);
-  const solo = made.json?.token;
+  let solo = made.json?.token;
   if (solo) {
     const me = await call("/api/auth/me", { token: solo });
     check("independent teacher is signed in to a personal workspace", me.status === 200 && me.json?.user?.school?.accountType === "INDEPENDENT_TEACHER" && me.json?.user?.mustChangePassword === false, `status ${me.status} ${JSON.stringify(me.json)?.slice(0, 200)}`);
     const st = await call("/api/billing/status", { token: solo });
     check("independent teacher starts on a free trial", st.status === 200 && st.json?.state === "TRIAL" && st.json?.daysLeft > 0, `status ${st.status} ${JSON.stringify(st.json)?.slice(0, 200)}`);
+    const cp = await call("/api/auth/change-password", { method: "POST", token: solo, body: { currentPassword: "Sup3rSecret99", newPassword: "An0therSecret77" } });
+    check("changing the password hands back a fresh sign-in", cp.status === 200 && typeof cp.json?.token === "string", `status ${cp.status} ${JSON.stringify(cp.json)?.slice(0, 120)}`);
+    const stale = await call("/api/auth/me", { token: solo });
+    check("the old sign-in stops working after a password change", stale.status === 401, `status ${stale.status}`);
+    if (cp.json?.token) {
+      const fresh = await call("/api/auth/me", { token: cp.json.token });
+      check("the new sign-in works", fresh.status === 200, `status ${fresh.status}`);
+      solo = cp.json.token;
+    }
     const pay = await call("/api/billing/pay", { method: "POST", token: solo, body: {} });
     check("paying is refused cleanly while M-Pesa is not configured", pay.status === 503, `status ${pay.status}`);
     for (const path of ["/api/students", "/api/exams", "/api/dashboard"]) {

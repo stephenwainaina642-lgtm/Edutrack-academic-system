@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Field, Notice } from "../components/ui";
-import { api } from "../lib/api";
+import { api, setToken } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { errorMessage } from "../lib/hooks";
 
@@ -19,7 +19,9 @@ export function Account({ forced = false }: { forced?: boolean }) {
     if (next !== again) return setMsg({ kind: "error", text: "The two new passwords do not match." });
     setBusy(true);
     try {
-      await api("/auth/change-password", { method: "POST", body: JSON.stringify({ currentPassword: current, newPassword: next }) });
+      const r = await api<{ token?: string }>("/auth/change-password", { method: "POST", body: JSON.stringify({ currentPassword: current, newPassword: next }) });
+      // Changing the password ends older sign-ins, so keep this device signed in with the new one.
+      if (r.token) setToken(r.token);
       setCurrent("");
       setNext("");
       setAgain("");

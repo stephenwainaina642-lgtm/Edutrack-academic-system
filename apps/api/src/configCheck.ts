@@ -18,6 +18,10 @@ export function productionProblems(env: Record<string, string | undefined>): str
   else if (/localhost|127\.0\.0\.1/.test(origin)) problems.push("CORS_ORIGIN points at localhost. Set it to your public address.");
   else if (!/^https:\/\//.test(origin)) problems.push("CORS_ORIGIN must start with https:// in production.");
 
+  // Behind a proxy (Render, Caddy) every visitor looks like the proxy unless it is trusted, so the sign-in
+  // limits would lock everyone out together. Say which it is: 1 behind a proxy, 0 for none.
+  if (env.TRUST_PROXY !== "1" && env.TRUST_PROXY !== "0") problems.push('TRUST_PROXY must be set: "1" when a proxy such as Render or Caddy sits in front of EduTrack, otherwise "0".');
+
   if (env.ALLOW_DEMO_SEED === "yes") problems.push("ALLOW_DEMO_SEED=yes would load public demo accounts. Remove it in production.");
 
   const dbUrl = env.DATABASE_URL ?? "";

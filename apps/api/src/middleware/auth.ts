@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { config } from "../config.js";
 import { subscriptionState } from "../services/billing.js";
+import { passwordVersion, tokenMatchesPassword } from "../services/session.js";
 import { prisma } from "../lib/prisma.js";
 
 export type Role =
@@ -37,8 +38,9 @@ declare global {
   }
 }
 
-export function signToken(user: AuthUser): string {
-  return jwt.sign(user, config.jwtSecret, { algorithm: "HS256", expiresIn: config.jwtExpiresIn } as jwt.SignOptions);
+/** The token also carries a fingerprint of the password, so changing or resetting it ends older sign-ins. */
+export function signToken(user: AuthUser, passwordHash: string): string {
+  return jwt.sign({ ...user, pv: passwordVersion(passwordHash) }, config.jwtSecret, { algorithm: "HS256", expiresIn: config.jwtExpiresIn } as jwt.SignOptions);
 }
 
 /**
@@ -52,8 +54,11 @@ async function verify(req: Request, res: Response, next: NextFunction, allowPass
     return res.status(401).json({ error: "Authentication required" });
   }
   let tokenUserId: string;
+  let passwordClaim: unknown;
   try {
-    tokenUserId = (jwt.verify(header.slice(7), config.jwtSecret, { algorithms: ["HS256"] }) as AuthUser).id;
+    const payload = jwt.verify(header.slice(7), config.jwtSecret, { algorithms: ["HS256"] }) as AuthUser & { pv?: unknown };
+    tokenUserId = payload.id;
+    passwordClaim = payload.pv;
   } catch {
     return res.status(401).json({ error: "Invalid or expired token" });
   }
@@ -66,6 +71,7 @@ async function verify(req: Request, res: Response, next: NextFunction, allowPass
       schoolId: true,
       active: true,
       mustChangePassword: true,
+      passwordHash: true,
       school: {
         select: { status: true, disabledModules: true, accountType: true, subscription: { select: { trialEndsAt: true, paidUntil: true } } },
       },
@@ -73,6 +79,10 @@ async function verify(req: Request, res: Response, next: NextFunction, allowPass
   });
   if (!user || !user.active) {
     return res.status(401).json({ error: "This account is no longer active", code: "ACCOUNT_INACTIVE" });
+  }
+  // The password changed after this token was issued, or the token is from before fingerprints existed.
+  if (!tokenMatchesPassword(passwordClaim, user.passwordHash)) {
+    return res.status(401).json({ error: "Your session has ended. Please sign in again.", code: "SESSION_ENDED" });
   }
   if (user.school?.status === "SUSPENDED") {
     return res.status(403).json({

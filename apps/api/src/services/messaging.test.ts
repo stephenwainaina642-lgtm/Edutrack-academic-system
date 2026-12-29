@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildResultsEmail, buildResultsSms, isEmail, normalizeKenyanPhone, parseAfricasTalking, type ResultMessageInput } from "./messaging.js";
+import { buildResultsEmail, buildResultsSms, dailySmsCap, isEmail, normalizeKenyanPhone, parseAfricasTalking, smsAllowance, startOfNairobiDay, type ResultMessageInput } from "./messaging.js";
 
 describe("normalizeKenyanPhone", () => {
   it.each([
@@ -91,5 +91,24 @@ describe("Africa's Talking response", () => {
   it("reports an empty response", () => {
     expect(parseAfricasTalking({ SMSMessageData: { Message: "InsufficientBalance", Recipients: [] } })).toEqual({ status: "FAILED", error: "InsufficientBalance" });
     expect(parseAfricasTalking(null).status).toBe("FAILED");
+  });
+});
+
+describe("daily SMS cap", () => {
+  it("defaults to 2000 and reads a valid override", () => {
+    expect(dailySmsCap({})).toBe(2000);
+    expect(dailySmsCap({ SMS_DAILY_CAP: "500" })).toBe(500);
+    expect(dailySmsCap({ SMS_DAILY_CAP: "0" })).toBe(0);
+    expect(dailySmsCap({ SMS_DAILY_CAP: "abc" })).toBe(2000);
+    expect(dailySmsCap({ SMS_DAILY_CAP: "-4" })).toBe(2000);
+  });
+  it("works out how much of a send still fits", () => {
+    expect(smsAllowance(0, 2000, 300)).toEqual({ allowed: 300, blocked: false });
+    expect(smsAllowance(1900, 2000, 300)).toEqual({ allowed: 100, blocked: true });
+    expect(smsAllowance(2500, 2000, 10)).toEqual({ allowed: 0, blocked: true });
+  });
+  it("finds the start of the day in Nairobi", () => {
+    expect(startOfNairobiDay(new Date("2026-03-10T22:30:00Z")).toISOString()).toBe("2026-03-10T21:00:00.000Z");
+    expect(startOfNairobiDay(new Date("2026-03-10T08:00:00Z")).toISOString()).toBe("2026-03-09T21:00:00.000Z");
   });
 });

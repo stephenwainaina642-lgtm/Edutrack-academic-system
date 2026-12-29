@@ -63,3 +63,12 @@ describe("mountWeb", () => {
     expect(mountWeb(express(), path.join(tmpdir(), "edutrack-no-such-folder"))).toBe(false);
   });
 });
+
+describe("page policy", () => {
+  it("allows only this site's own scripts and forbids framing", async () => {
+    const { PAGE_POLICY } = await import("./staticWeb.js");
+    expect(PAGE_POLICY).toContain("script-src 'self'");
+    expect(PAGE_POLICY).not.toContain("unsafe-eval");
+    expect(PAGE_POLICY).toContain("frame-ancestors 'none'");
+  });
+});
