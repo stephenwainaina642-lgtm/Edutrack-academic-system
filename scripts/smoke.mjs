@@ -6,6 +6,12 @@
  */
 const base = process.env.SMOKE_URL ?? "http://localhost:4000";
 const PASSWORD = "ChangeMe123!";
+// It signs in with the public demo password, so it only runs against your own computer unless you say otherwise.
+const host = new URL(base).hostname;
+if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host) && process.env.SMOKE_ALLOW_REMOTE !== "1") {
+  console.error(`Refusing to run against ${host}. Set SMOKE_ALLOW_REMOTE=1 if this is a test server you own.`);
+  process.exit(2);
+}
 let failures = 0;
 
 async function call(path, { method = "GET", token, body } = {}) {

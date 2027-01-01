@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { downloadBlob, safeFilename } from "./download";
+import { csvCell } from "./marksImport";
 import { pdfBlob } from "./pdfSafe";
 import type { ClassAnalysisResponse, Letterhead, ReportForm, ReportFormsResponse, ScaleRow, StudentResult } from "./types";
 
@@ -538,11 +539,7 @@ export function downloadClassAnalysis(data: ClassAnalysisResponse, label: string
 /** The same figures as a CSV, one section after another, for schools that want them in a spreadsheet. */
 export function classAnalysisCsv(data: ClassAnalysisResponse): string {
   const a = data.analysis;
-  const q = (v: string | number | null) => {
-    const s = v === null ? "" : String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const line = (cells: (string | number | null)[]) => cells.map(q).join(",");
+  const line = (cells: (string | number | null)[]) => cells.map(csvCell).join(",");
   const out: string[] = [];
   out.push(line([`${data.school.name} - ${data.exam.name} ${data.exam.term} ${data.exam.year}`]), "");
   out.push(line(["Learner results"]));

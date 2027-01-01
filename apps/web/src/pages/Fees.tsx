@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { downloadCsv, safeFilename } from "../lib/download";
 import { errorMessage, useFetch, useSetup } from "../lib/hooks";
+import { csvCell } from "../lib/marksImport";
 import { moduleOn } from "../lib/modules";
 import { kes } from "../lib/money";
 import { FEE_STRUCTURE, LEADERSHIP, allowed } from "../lib/permissions";
@@ -182,10 +183,9 @@ function Balances({ termId, onOpen }: { termId: string; onOpen: (id: string) => 
   const total = rows.reduce((n, r) => n + Math.max(0, r.balance), 0);
 
   function exportCsv() {
-    const esc = (v: string | number | null) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const head = ["Admission no", "Name", "Class", "Guardian", "Guardian phone", "Fees this term", "Paid this term", "Total owed"];
-    const lines = rows.map((r) => [r.admissionNumber, r.name, r.className, r.guardianName, r.guardianPhone, r.charged + r.adjustments, r.paid, r.balance].map(esc).join(","));
-    downloadCsv(`${safeFilename(`${setup.data?.school.name ?? "School"} fee balances`)}.csv`, [head.map(esc).join(","), ...lines].join("\r\n"));
+    const lines = rows.map((r) => [r.admissionNumber, r.name, r.className, r.guardianName, r.guardianPhone, r.charged + r.adjustments, r.paid, r.balance].map(csvCell).join(","));
+    downloadCsv(`${safeFilename(`${setup.data?.school.name ?? "School"} fee balances`)}.csv`, [head.map(csvCell).join(","), ...lines].join("\r\n"));
   }
 
   return (

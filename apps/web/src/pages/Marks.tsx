@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { downloadCsv, safeFilename } from "../lib/download";
 import { errorMessage, useExams, useFetch, useSetup } from "../lib/hooks";
-import { parseCsv, parseMarksTable, planImport, toCsv, type ImportIssue } from "../lib/marksImport";
+import { parseCsv, parseMarksTable, planImport, toCsv, uploadProblem, type ImportIssue } from "../lib/marksImport";
 import type { Assignment, ComponentDef, MarkStatus, SheetResponse, SheetRow } from "../lib/types";
 
 interface EditRow {
@@ -294,6 +294,11 @@ export function Marks() {
     if (!file || !sheet.data) return;
     setMessage(null);
     setImportReport(null);
+    const tooBig = uploadProblem(file.size);
+    if (tooBig) {
+      setMessage({ kind: "error", text: tooBig });
+      return;
+    }
     try {
       let table: unknown[][];
       if (/\.xlsx$/i.test(file.name)) {
@@ -303,6 +308,11 @@ export function Marks() {
         table = parseCsv(await file.text());
       } else {
         setMessage({ kind: "error", text: "Please choose an .xlsx or .csv file." });
+        return;
+      }
+      const tooMany = uploadProblem(0, table.length);
+      if (tooMany) {
+        setMessage({ kind: "error", text: tooMany });
         return;
       }
       const parsed = parseMarksTable(table, defs);

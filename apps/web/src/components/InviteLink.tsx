@@ -60,7 +60,7 @@ export function InviteLinkCard({
         <a className="button ghost" href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer noopener">
           WhatsApp
         </a>
-        <a className="button ghost" href={`mailto:${email}?subject=${encodeURIComponent(`Your EduTrack account at ${school}`)}&body=${encodeURIComponent(message)}`}>
+        <a className="button ghost" href={`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(`Your EduTrack account at ${school}`)}&body=${encodeURIComponent(message)}`}>
           Email
         </a>
         <button className="ghost" onClick={onClose}>

@@ -45,12 +45,25 @@ export function neutraliseFormula(s: string): string {
   return `'${s}`;
 }
 
+/** One CSV cell: formula-safe, and quoted when it holds a comma, quote or line break. Every export goes through this. */
+export function csvCell(v: string | number | null): string {
+  const s = v === null ? "" : typeof v === "number" ? String(v) : neutraliseFormula(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
 export function toCsv(rows: (string | number | null)[][]): string {
-  const esc = (v: string | number | null) => {
-    const s = v === null ? "" : typeof v === "number" ? String(v) : neutraliseFormula(v);
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return rows.map((r) => r.map(esc).join(",")).join("\r\n");
+  return rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
+}
+
+/** Largest spreadsheet we will open in the browser, and the most rows we will read from one. */
+export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+export const MAX_UPLOAD_ROWS = 5000;
+
+/** Why a chosen file is refused before or after reading it, or null when it is fine. */
+export function uploadProblem(bytes: number, rows = 0): string | null {
+  if (bytes > MAX_UPLOAD_BYTES) return "That file is larger than 5 MB. Split it into smaller files and try again.";
+  if (rows > MAX_UPLOAD_ROWS) return `That file has more than ${MAX_UPLOAD_ROWS.toLocaleString("en-KE")} rows. Split it into smaller files and try again.`;
+  return null;
 }
 
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");

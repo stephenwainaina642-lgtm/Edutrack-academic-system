@@ -6,6 +6,9 @@ databases:
     region: frankfurt
     databaseName: edutrack
     user: edutrack
+    # Only the EduTrack service can reach the database. To connect from your own computer (for a backup, say),
+    # add your address under the database's Networking settings in Render.
+    ipAllowList: []
 
 services:
   - type: web

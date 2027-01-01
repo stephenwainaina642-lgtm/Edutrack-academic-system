@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { downloadCsv } from "../lib/download";
 import { errorMessage, useFetch, useSetup } from "../lib/hooks";
-import { parseCsv, toCsv } from "../lib/marksImport";
+import { parseCsv, toCsv, uploadProblem } from "../lib/marksImport";
 import type { StudentListItem, StudentRecord } from "../lib/types";
 
 const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -147,12 +147,16 @@ export function Students() {
     if (!file) return;
     setImportMsg(null);
     setImportError(null);
+    const tooBig = uploadProblem(file.size);
+    if (tooBig) return setImportError(tooBig);
     try {
       let table: unknown[][];
       if (/\.xlsx$/i.test(file.name)) {
         const { default: readXlsxFile } = await import("read-excel-file");
         table = await readXlsxFile(file);
       } else table = parseCsv(await file.text());
+      const tooMany = uploadProblem(0, table.length);
+      if (tooMany) return setImportError(tooMany);
       const parsed = parseStudents(table);
       if (parsed.error) return setImportError(parsed.error);
       const res = await api<{ created: number; skipped: { row: number; admissionNumber: string; reason: string }[] }>("/students/import", {

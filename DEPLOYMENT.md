@@ -80,7 +80,9 @@ record Render tells you to. HTTPS is issued automatically. Render's `onrender.co
 
 Check the **Recovery** or **Backups** tab of the database in Render to see what your plan keeps, because I could
 not confirm the retention period. In addition, take your own copy now and then. On your laptop, copy the
-database's **External Database URL** from Render (it contains the password, so keep it private) and run:
+database's **External Database URL** from Render (it contains the password, so keep it private). The database
+only accepts connections from the EduTrack service, so first add your own address under the database's **Networking**
+settings in Render (search "what is my IP" to find it), and remove it again afterwards. Then run:
 
 ```powershell
 & "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" "PASTE-THE-EXTERNAL-URL-HERE" --format=custom --file=edutrack-backup.dump

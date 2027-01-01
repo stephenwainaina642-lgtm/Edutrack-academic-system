@@ -3,7 +3,7 @@ import { api } from "../lib/api";
 import { roleLabel, type Role } from "../lib/auth";
 import { downloadCsv, safeFilename } from "../lib/download";
 import { errorMessage } from "../lib/hooks";
-import { parseCsv, toCsv } from "../lib/marksImport";
+import { parseCsv, toCsv, uploadProblem } from "../lib/marksImport";
 import { STAFF_TEMPLATE, parseStaffTable, type StaffParse } from "../lib/staffImport";
 import { inviteMessage, inviteUrl } from "./InviteLink";
 import { Notice, plural } from "./ui";
@@ -38,6 +38,11 @@ export function StaffImportPanel({ school, onDone }: { school: string; onDone: (
     setError(null);
     setResponse(null);
     setParsed(null);
+    const tooBig = uploadProblem(file.size);
+    if (tooBig) {
+      setError(tooBig);
+      return;
+    }
     try {
       let table: unknown[][];
       if (/\.xlsx$/i.test(file.name)) {
@@ -47,6 +52,11 @@ export function StaffImportPanel({ school, onDone }: { school: string; onDone: (
         table = parseCsv(await file.text());
       } else {
         setError("Please choose an .xlsx or .csv file.");
+        return;
+      }
+      const tooMany = uploadProblem(0, table.length);
+      if (tooMany) {
+        setError(tooMany);
         return;
       }
       setFileName(file.name);

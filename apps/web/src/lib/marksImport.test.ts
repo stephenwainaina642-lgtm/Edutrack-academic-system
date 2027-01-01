@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCsv, parseMarksTable, planImport, toCsv } from "./marksImport";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_ROWS, csvCell, parseCsv, parseMarksTable, planImport, toCsv, uploadProblem } from "./marksImport";
 import type { SheetRow } from "./types";
 
 const sheet: SheetRow[] = [
@@ -180,5 +180,25 @@ describe("toCsv formula safety", () => {
   });
   it("leaves ordinary text and numbers alone", () => {
     expect(toCsv([["Amina", 85, -5, "+254700000000", "-12", "0712 345 678"]])).toBe("Amina,85,-5,+254700000000,-12,0712 345 678");
+  });
+});
+
+describe("csvCell", () => {
+  it("neutralises formulas and quotes only when needed", () => {
+    expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
+    expect(csvCell("Surname, First")).toBe('"Surname, First"');
+    expect(csvCell("Plain")).toBe("Plain");
+    expect(csvCell(null)).toBe("");
+    expect(csvCell(-5)).toBe("-5");
+  });
+});
+
+describe("uploadProblem", () => {
+  it("accepts ordinary files and refuses oversized ones", () => {
+    expect(uploadProblem(200_000, 300)).toBeNull();
+    expect(uploadProblem(MAX_UPLOAD_BYTES)).toBeNull();
+    expect(uploadProblem(MAX_UPLOAD_BYTES + 1)).toContain("5 MB");
+    expect(uploadProblem(1000, MAX_UPLOAD_ROWS)).toBeNull();
+    expect(uploadProblem(1000, MAX_UPLOAD_ROWS + 1)).toContain("rows");
   });
 });

