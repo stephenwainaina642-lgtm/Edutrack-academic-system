@@ -8,6 +8,7 @@ import { asyncHandler } from "../middleware/error.js";
 import { requireRole } from "../middleware/auth.js";
 import { provisionSchool } from "../services/onboarding.js";
 import { MODULES, cleanDisabled } from "../services/modules.js";
+import { PLANS, audienceOf, disabledForPlan, isCustomised, planById } from "../services/plans.js";
 import { attentionList, monthlyGrowth } from "../services/platformInsights.js";
 import { issueInvite } from "./invites.js";
 import {
@@ -77,6 +78,9 @@ platformRouter.get(
         contactEmail: s.contactEmail,
         contactPhone: s.contactPhone,
         disabledModules: s.disabledModules,
+        plan: s.plan,
+        planLabel: planById(s.plan)?.label ?? null,
+        planCustomised: isCustomised(planById(s.plan), s.disabledModules),
         accountType: s.accountType,
         subscription: s.subscription ? { ...subscriptionState(s.subscription), trialEndsAt: s.subscription.trialEndsAt, paidUntil: s.subscription.paidUntil } : null,
         createdAt: s.createdAt,
@@ -109,6 +113,39 @@ platformRouter.post(
 platformRouter.get("/modules", (_req, res) => {
   res.json({ modules: MODULES.map(({ id, label, description }) => ({ id, label, description })) });
 });
+
+/** The plans on offer, with the modules each one includes. */
+platformRouter.get("/plans", (_req, res) => {
+  res.json({ plans: PLANS.map(({ id, label, audience, tagline, modules }) => ({ id, label, audience, tagline, modules })) });
+});
+
+/**
+ * Gives a school or a personal workspace a plan, which sets its modules to exactly what the plan includes.
+ * A school takes school plans and a teacher takes teacher plans. Null only removes the plan's name and leaves the modules as they are.
+ */
+platformRouter.put(
+  "/schools/:id/plan",
+  asyncHandler(async (req, res) => {
+    const { plan: planId } = z.object({ plan: z.string().nullable() }).parse(req.body);
+    const found = await prisma.school.findUnique({ where: { id: req.params.id }, select: { id: true, accountType: true, plan: true, disabledModules: true } });
+    if (!found) return res.status(404).json({ error: "School not found" });
+    const plan = planId ? planById(planId) : null;
+    if (planId && (!plan || plan.audience !== audienceOf(found.accountType))) {
+      return res.status(400).json({ error: found.accountType === "INDEPENDENT_TEACHER" ? "Choose one of the teacher plans" : "Choose one of the school plans" });
+    }
+    const data = plan ? { plan: plan.id, disabledModules: disabledForPlan(plan) } : { plan: null };
+    const updated = await prisma.school.update({ where: { id: found.id }, data, select: { plan: true, disabledModules: true } });
+    await audit({
+      schoolId: found.id,
+      userId: req.user!.id,
+      action: "school.plan",
+      entity: "School",
+      entityId: found.id,
+      metadata: { before: found.plan, after: updated.plan, modulesBefore: found.disabledModules, modulesAfter: updated.disabledModules },
+    });
+    res.json({ plan: updated.plan, disabledModules: updated.disabledModules });
+  }),
+);
 
 const modulesSchema = z.object({ disabled: z.array(z.string()).max(50) });
 
@@ -185,6 +222,8 @@ const createSchema = z.object({
   contactEmail: z.string().trim().email().optional().or(z.literal("")),
   contactPhone: z.string().trim().optional(),
   year: z.number().int().min(2020).max(2100).optional(),
+  /** A school plan id. Left out, the school starts with every module on. */
+  plan: z.string().optional(),
   /** LINK (default): the administrator opens a one-time link and chooses their own password. */
   adminAccess: z.enum(["LINK", "PASSWORD"]).default("LINK"),
   admin: z.object({
@@ -199,6 +238,8 @@ platformRouter.post(
   "/schools",
   asyncHandler(async (req, res) => {
     const data = createSchema.parse(req.body);
+    const plan = data.plan ? planById(data.plan) : null;
+    if (data.plan && (!plan || plan.audience !== "SCHOOL")) return res.status(400).json({ error: "Choose one of the school plans" });
     const schoolType: SchoolType = data.schoolType ?? (data.curriculum === "CBC_CBE" ? "JUNIOR" : "SECONDARY_844");
     if (await prisma.user.findUnique({ where: { email: data.admin.email } })) {
       return res.status(409).json({ error: "A user with that email already exists" });
@@ -222,8 +263,8 @@ platformRouter.post(
     const passwordHash = temporaryPassword ? await bcrypt.hash(temporaryPassword, 10) : null;
     try {
       const { school, admin } = await prisma.$transaction(
-        (tx) =>
-          provisionSchool(tx, {
+        async (tx) => {
+          const made = await provisionSchool(tx, {
             name: data.name,
             code,
             county: data.county,
@@ -232,10 +273,13 @@ platformRouter.post(
             contactPhone: data.contactPhone,
             year: data.year ?? new Date().getFullYear(),
             ...(passwordHash ? { admin: { ...data.admin, passwordHash } } : {}),
-          }),
+          });
+          if (plan) await tx.school.update({ where: { id: made.school.id }, data: { plan: plan.id, disabledModules: disabledForPlan(plan) } });
+          return made;
+        },
         { timeout: 30_000, maxWait: 10_000 },
       );
-      await audit({ schoolId: school.id, userId: req.user!.id, action: "school.create", entity: "School", entityId: school.id, metadata: { code, adminAccess: data.adminAccess } });
+      await audit({ schoolId: school.id, userId: req.user!.id, action: "school.create", entity: "School", entityId: school.id, metadata: { code, adminAccess: data.adminAccess, plan: plan?.id ?? null } });
       const summary = { id: school.id, name: school.name, code: school.code, curriculum: school.curriculum, schoolType: school.schoolType };
       if (!useLink) return res.status(201).json({ school: summary, admin, temporaryPassword });
       const issued = await issueInvite({ schoolId: school.id, createdById: req.user!.id, actorRole: req.user!.role, data: { ...data.admin, role: "SCHOOL_ADMIN" } });

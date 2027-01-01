@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { InviteLinkCard } from "../components/InviteLink";
 import { Empty, Field, Notice, Tile, plural } from "../components/ui";
 import { api } from "../lib/api";
@@ -24,6 +24,9 @@ interface PlatformSchool {
   exams: number;
   lastLoginAt: string | null;
   disabledModules?: string[];
+  plan?: string | null;
+  planLabel?: string | null;
+  planCustomised?: boolean;
   accountType?: "SCHOOL" | "INDEPENDENT_TEACHER";
   subscription?: { state: "TRIAL" | "ACTIVE" | "EXPIRED"; daysLeft: number; endsAt: string } | null;
 }
@@ -33,6 +36,13 @@ interface Overview {
   growth: { label: string; count: number }[];
   attention: { schoolId: string; name: string; reason: string }[];
   recent: { id: string; action: string; school: string | null; user: string | null; createdAt: string }[];
+}
+interface PlanInfo {
+  id: string;
+  label: string;
+  audience: "SCHOOL" | "TEACHER";
+  tagline: string;
+  modules: string[];
 }
 interface ModuleInfo {
   id: string;
@@ -338,8 +348,12 @@ function OnboardForm({ onCreated }: { onCreated: (r: Result) => void }) {
     firstName: "",
     lastName: "",
     email: "",
+    plan: "school_standard",
     access: "LINK" as "LINK" | "PASSWORD",
   });
+  const plans = useFetch<{ plans: PlanInfo[] }>("/platform/plans");
+  const schoolPlans = (plans.data?.plans ?? []).filter((p) => p.audience === "SCHOOL");
+  const chosenPlan = schoolPlans.find((p) => p.id === f.plan);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -364,6 +378,7 @@ function OnboardForm({ onCreated }: { onCreated: (r: Result) => void }) {
           code: f.code || undefined,
           county: f.county,
           schoolType: f.schoolType,
+          plan: schoolPlans.length > 0 ? f.plan : undefined,
           contactEmail: f.contactEmail,
           contactPhone: f.contactPhone,
           adminAccess: f.access,
@@ -407,6 +422,24 @@ function OnboardForm({ onCreated }: { onCreated: (r: Result) => void }) {
             </select>
           </Field>
           {chosen && <p className="small muted">{chosen.hint}</p>}
+          {schoolPlans.length > 0 && (
+            <>
+              <Field label="Plan">
+                <select value={f.plan} onChange={set("plan")}>
+                  {schoolPlans.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              {chosenPlan && (
+                <p className="small muted">
+                  {chosenPlan.tagline} Includes {chosenPlan.modules.length} optional {chosenPlan.modules.length === 1 ? "module" : "modules"}. You can change the plan later.
+                </p>
+              )}
+            </>
+          )}
           <Field label="County">
             <input value={f.county} onChange={set("county")} />
           </Field>
@@ -512,11 +545,14 @@ function SchoolRow({
         <td className="num">{s.exams}</td>
         <td>{date(s.lastLoginAt)}</td>
         <td>
-          {s.disabledModules && s.disabledModules.length > 0 ? (
-            <span className="badge warn">{s.disabledModules.length} off</span>
-          ) : (
-            <span className="muted small">All on</span>
-          )}
+          {s.planLabel && <span className="badge">{s.planLabel}</span>}
+          {s.planCustomised && <span className="muted small block">Customised</span>}
+          {!s.planLabel &&
+            (s.disabledModules && s.disabledModules.length > 0 ? (
+              <span className="badge warn">{s.disabledModules.length} off</span>
+            ) : (
+              <span className="muted small">All on</span>
+            ))}
         </td>
         <td>
           <span className={s.status === "ACTIVE" ? "badge" : "badge warn"}>{s.status === "ACTIVE" ? "Active" : "Suspended"}</span>
@@ -678,8 +714,18 @@ function GrowthBars({ growth }: { growth: { label: string; count: number }[] }) 
 /** Turns optional modules on or off for one school. Learners, examinations, marks, results, staff and setup are always on. */
 function ModulesEditor({ s, onChanged }: { s: PlatformSchool; onChanged: () => void }) {
   const catalogue = useFetch<{ modules: ModuleInfo[] }>("/platform/modules");
+  const planList = useFetch<{ plans: PlanInfo[] }>("/platform/plans");
+  const audience = s.accountType === "INDEPENDENT_TEACHER" ? "TEACHER" : "SCHOOL";
+  const offered = (planList.data?.plans ?? []).filter((p) => p.audience === audience);
+  const [planId, setPlanId] = useState(s.plan ?? "");
   const saved = s.disabledModules ?? [];
   const [off, setOff] = useState<string[]>(saved);
+  const savedKey = saved.join(",");
+  useEffect(() => {
+    setOff(saved);
+    setPlanId(s.plan ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedKey, s.plan]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const dirty = off.length !== saved.length || off.some((id) => !saved.includes(id));
@@ -687,6 +733,27 @@ function ModulesEditor({ s, onChanged }: { s: PlatformSchool; onChanged: () => v
   function toggle(id: string) {
     setMsg(null);
     setOff((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  }
+
+  async function applyPlan() {
+    const p = offered.find((x) => x.id === planId);
+    const ok = window.confirm(
+      p
+        ? `Give ${s.name} the ${p.label} plan? Its modules change to exactly what ${p.label} includes. Nothing they have entered is deleted.`
+        : `Remove the plan name from ${s.name}? Its modules stay as they are.`,
+    );
+    if (!ok) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api(`/platform/schools/${s.id}/plan`, { method: "PUT", body: JSON.stringify({ plan: planId || null }) });
+      setMsg({ kind: "ok", text: p ? `${p.label} plan applied.` : "Plan removed." });
+      onChanged();
+    } catch (e) {
+      setMsg({ kind: "error", text: errorMessage(e) });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function save() {
@@ -705,6 +772,22 @@ function ModulesEditor({ s, onChanged }: { s: PlatformSchool; onChanged: () => v
 
   return (
     <div className="modules-editor">
+      <strong>Plan</strong>
+      <div className="toolbar" style={{ margin: "6px 0 2px" }}>
+        <select value={planId} onChange={(e) => setPlanId(e.target.value)} disabled={busy || offered.length === 0}>
+          <option value="">No plan (modules set by hand)</option>
+          {offered.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+        <button onClick={() => void applyPlan()} disabled={busy || planId === (s.plan ?? "")}>
+          Apply plan
+        </button>
+        {s.planCustomised && <span className="muted small">Modules were adjusted by hand after this plan was chosen.</span>}
+      </div>
+      {offered.find((p) => p.id === planId) && <p className="muted small">{offered.find((p) => p.id === planId)!.tagline}</p>}
       <strong>Modules</strong>
       <p className="muted small">Learners, examinations, marks entry, results, staff and setup are always on. Choose what else this school can use.</p>
       {catalogue.error && <Notice>{catalogue.error}</Notice>}

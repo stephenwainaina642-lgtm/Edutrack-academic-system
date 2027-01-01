@@ -201,6 +201,8 @@ model School {
   disabledModules String[] @default([])
 
   accountType     AccountType @default(SCHOOL)
+  // The plan the platform gave this school or teacher. Null means modules were set by hand.
+  plan          String?
   subscription    Subscription?
   billingPayments BillingPayment[]
 

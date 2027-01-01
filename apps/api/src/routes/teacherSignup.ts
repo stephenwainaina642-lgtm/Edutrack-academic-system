@@ -10,6 +10,7 @@ import { signToken } from "../middleware/auth.js";
 import { passwordProblem } from "../services/invites.js";
 import { normalizeKenyanPhone } from "../services/messaging.js";
 import { provisionSchool } from "../services/onboarding.js";
+import { disabledForPlan, planById } from "../services/plans.js";
 import { SCHOOL_TYPES, makeSchoolCode, type SchoolType } from "../services/schoolDefaults.js";
 
 /**
@@ -22,7 +23,7 @@ export const teacherSignupRouter = Router();
 const limiter = new AttemptLimiter(5, 60 * 60 * 1000);
 
 /** Left off for personal workspaces: they need colleagues, or cost the platform to run. */
-export const INDEPENDENT_DISABLED_MODULES = ["teacher_reports", "guardian_messages", "fees", "boarding", "timetable", "assistant"];
+export const INDEPENDENT_DISABLED_MODULES = disabledForPlan(planById("teacher_solo")!);
 
 const signupSchema = z.object({
   firstName: z.string().trim().min(1).max(60),
@@ -84,7 +85,7 @@ teacherSignupRouter.post(
           });
           await tx.school.update({
             where: { id: made.school.id },
-            data: { accountType: "INDEPENDENT_TEACHER", disabledModules: INDEPENDENT_DISABLED_MODULES },
+            data: { accountType: "INDEPENDENT_TEACHER", plan: "teacher_solo", disabledModules: INDEPENDENT_DISABLED_MODULES },
           });
           // They chose this password themselves just now, so there is nothing to change on first sign-in.
           await tx.user.update({ where: { id: made.admin!.id }, data: { mustChangePassword: false, lastLoginAt: new Date() } });

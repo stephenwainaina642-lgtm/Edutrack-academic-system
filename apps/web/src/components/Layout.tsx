@@ -75,6 +75,7 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
       { to: "/boarding", label: "Boarding", icon: "school", roles: BOARDING_OFFICE, module: "boarding" },
       { to: "/reports", label: "Teacher reports", icon: "file", roles: REPORT_USERS, module: "teacher_reports" },
       { to: "/billing", label: "Subscription", icon: "award", independentOnly: true },
+      { to: "/plan", label: "Your plan", icon: "layers", roles: LEADERSHIP },
       { to: "/staff", label: "Staff and invitations", icon: "users", roles: LEADERSHIP, schoolsOnly: true },
       { to: "/classes", label: "Classes and teachers", icon: "school", roles: LEADERSHIP },
       { to: "/promotion", label: "Year-end promotion", icon: "up", roles: LEADERSHIP, module: "promotion" },

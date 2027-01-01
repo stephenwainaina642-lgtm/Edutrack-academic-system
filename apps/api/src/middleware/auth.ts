@@ -30,6 +30,8 @@ declare global {
       user?: AuthUser;
       /** Optional modules switched off for the caller's school. */
       disabledModules?: string[];
+      /** The plan the platform gave the caller's school, when one was chosen. */
+      schoolPlan?: string | null;
       /** SCHOOL, or INDEPENDENT_TEACHER for a personal workspace. */
       accountType?: string;
       /** For independent teachers: where the free trial or paid time stands. */
@@ -73,7 +75,7 @@ async function verify(req: Request, res: Response, next: NextFunction, allowPass
       mustChangePassword: true,
       passwordHash: true,
       school: {
-        select: { status: true, disabledModules: true, accountType: true, subscription: { select: { trialEndsAt: true, paidUntil: true } } },
+        select: { status: true, disabledModules: true, plan: true, accountType: true, subscription: { select: { trialEndsAt: true, paidUntil: true } } },
       },
     },
   });
@@ -98,6 +100,7 @@ async function verify(req: Request, res: Response, next: NextFunction, allowPass
   }
   req.user = { id: user.id, role: user.role, schoolId: user.schoolId };
   req.disabledModules = user.school?.disabledModules ?? [];
+  req.schoolPlan = user.school?.plan ?? null;
   req.accountType = user.school?.accountType ?? "SCHOOL";
   if (req.accountType === "INDEPENDENT_TEACHER") {
     // A personal workspace with no subscription record is treated as expired, never as free.

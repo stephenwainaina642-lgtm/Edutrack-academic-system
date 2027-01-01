@@ -7,6 +7,7 @@ import { ClassAnalysis } from "./pages/ClassAnalysis";
 import { ClassRecords } from "./pages/ClassRecords";
 import { Timetable } from "./pages/Timetable";
 import { Billing } from "./pages/Billing";
+import { Plan } from "./pages/Plan";
 import { TeacherSignup } from "./pages/TeacherSignup";
 import { Fees } from "./pages/Fees";
 import { Boarding } from "./pages/Boarding";
@@ -61,6 +62,7 @@ export function App() {
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="billing" element={<Billing />} />
+        <Route path="plan" element={<Plan />} />
         <Route path="marks" element={<Marks />} />
         <Route path="results" element={<Results />} />
         <Route path="term-reports" element={<TermReports />} />

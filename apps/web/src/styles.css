@@ -460,3 +460,6 @@ ul.picklist li { padding: 4px 12px; }
 @media print { .bell { display: none !important; } }
 
 .sms-sample { margin: 8px 0; padding: 10px 14px; border-left: 3px solid var(--brand); background: var(--brand-soft); border-radius: 0 8px 8px 0; font-size: 14px; }
+
+ul.plan-list li { padding: 9px 0; border-bottom: 1px solid var(--line-2); }
+ul.plan-list li:last-child { border-bottom: 0; }

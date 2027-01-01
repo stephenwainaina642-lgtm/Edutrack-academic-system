@@ -24,6 +24,7 @@ import { reportsRouter } from "./routes/reports.js";
 import { studentsRouter } from "./routes/students.js";
 import { timetableRouter } from "./routes/timetable.js";
 import { billingRouter } from "./routes/billing.js";
+import { planRouter } from "./routes/plan.js";
 import { teacherSignupRouter } from "./routes/teacherSignup.js";
 import { subscriptionGate } from "./middleware/subscription.js";
 import { mountWeb } from "./staticWeb.js";
@@ -48,6 +49,7 @@ export function createApp() {
   app.use("/api", moduleGate);
   app.use("/api", subscriptionGate);
   app.use("/api/billing", billingRouter);
+  app.use("/api/plan", planRouter);
   app.use("/api/dashboard", dashboardRouter);
   app.use("/api/students", studentsRouter);
   app.use("/api/exams", examsRouter);

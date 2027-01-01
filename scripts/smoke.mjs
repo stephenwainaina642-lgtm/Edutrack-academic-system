@@ -84,15 +84,50 @@ if (superadmin) {
   }
   // Onboard a school both ways, then sign in as the new administrator.
   const stamp = Date.now();
+  const catalogue = await call("/api/platform/plans", { token: superadmin });
+  check("platform admin can list the plans", catalogue.status === 200 && catalogue.json?.plans?.some((x) => x.id === "school_standard") && catalogue.json?.plans?.some((x) => x.id === "teacher_solo"), `status ${catalogue.status}`);
+  const unknownPlan = await call("/api/platform/schools", {
+    method: "POST",
+    token: superadmin,
+    body: { name: `Smoke Bad Plan ${stamp}`, schoolType: "JUNIOR", plan: "nope", admin: { firstName: "B", lastName: "P", email: `badplan${stamp}@example.test` } },
+  });
+  check("an unknown plan is refused at onboarding", unknownPlan.status === 400, `status ${unknownPlan.status}`);
+  const teacherPlanOnSchool = await call("/api/platform/schools", {
+    method: "POST",
+    token: superadmin,
+    body: { name: `Smoke Wrong Audience ${stamp}`, schoolType: "JUNIOR", plan: "teacher_solo", admin: { firstName: "W", lastName: "A", email: `wrongaud${stamp}@example.test` } },
+  });
+  check("a teacher plan cannot be given to a new school", teacherPlanOnSchool.status === 400, `status ${teacherPlanOnSchool.status}`);
   const viaPassword = await call("/api/platform/schools", {
     method: "POST",
     token: superadmin,
-    body: { name: `Smoke Test School ${stamp}`, curriculum: "CBC_CBE", schoolType: "JUNIOR", adminAccess: "PASSWORD", admin: { firstName: "Smoke", lastName: "Admin", email: `smoke${stamp}@example.test` } },
+    body: { name: `Smoke Test School ${stamp}`, curriculum: "CBC_CBE", schoolType: "JUNIOR", plan: "school_starter", adminAccess: "PASSWORD", admin: { firstName: "Smoke", lastName: "Admin", email: `smoke${stamp}@example.test` } },
   });
   check("platform admin can onboard a school (temporary password)", viaPassword.status === 201 && !!viaPassword.json?.temporaryPassword, `status ${viaPassword.status} ${JSON.stringify(viaPassword.json)?.slice(0, 200)}`);
   if (viaPassword.json?.temporaryPassword) {
     const r = await call("/api/auth/login", { method: "POST", body: { email: `smoke${stamp}@example.test`, password: viaPassword.json.temporaryPassword } });
     check("new school administrator can sign in", r.status === 200 && r.json?.user?.role === "SCHOOL_ADMIN", `status ${r.status}`);
+    // A temporary password must be replaced before anything else works, so do that first.
+    const changed = r.json?.token
+      ? await call("/api/auth/change-password", { method: "POST", token: r.json.token, body: { currentPassword: viaPassword.json.temporaryPassword, newPassword: "Sm0keSchool!Pass77" } })
+      : null;
+    check("the new administrator can choose their own password", changed?.status === 200 && typeof changed.json?.token === "string", `status ${changed?.status} ${JSON.stringify(changed?.json)?.slice(0, 160)}`);
+    const adminToken = changed?.json?.token;
+    const newSchoolId = viaPassword.json?.school?.id;
+    if (adminToken && newSchoolId) {
+      const mine = await call("/api/plan", { token: adminToken });
+      check("a new school sees its Starter plan with fees locked", mine.status === 200 && mine.json?.plan?.label === "Starter" && mine.json?.locked?.some((m) => m.id === "fees") && mine.json?.included?.some((m) => m.id === "report_cards"), `status ${mine.status} ${JSON.stringify(mine.json)?.slice(0, 200)}`);
+      const denied = await call("/api/fees/balances", { token: adminToken });
+      check("a module outside the plan is refused and names the plan", denied.status === 403 && denied.json?.code === "MODULE_DISABLED" && /Starter/.test(denied.json?.error ?? ""), `status ${denied.status} ${JSON.stringify(denied.json)?.slice(0, 200)}`);
+      const wrong = await call(`/api/platform/schools/${newSchoolId}/plan`, { method: "PUT", token: superadmin, body: { plan: "teacher_pro" } });
+      check("a school cannot be given a teacher plan", wrong.status === 400, `status ${wrong.status}`);
+      const up = await call(`/api/platform/schools/${newSchoolId}/plan`, { method: "PUT", token: superadmin, body: { plan: "school_premium" } });
+      check("platform admin can upgrade a school to Premium", up.status === 200 && up.json?.plan === "school_premium" && up.json?.disabledModules?.length === 0, `status ${up.status} ${JSON.stringify(up.json)?.slice(0, 200)}`);
+      const opened = await call("/api/fees/balances", { token: adminToken });
+      check("the upgrade opens the module straight away", opened.status !== 403, `status ${opened.status} ${JSON.stringify(opened.json)?.slice(0, 200)}`);
+      const forbid = await call(`/api/platform/schools/${newSchoolId}/plan`, { method: "PUT", token: adminToken, body: { plan: "school_premium" } });
+      check("a school administrator cannot change their own plan", forbid.status === 403, `status ${forbid.status}`);
+    }
   }
   const viaLink = await call("/api/platform/schools", {
     method: "POST",
@@ -100,6 +135,10 @@ if (superadmin) {
     body: { name: `Smoke Link School ${stamp}`, curriculum: "CBC_CBE", schoolType: "PRIMARY", adminAccess: "LINK", admin: { firstName: "Link", lastName: "Admin", email: `link${stamp}@example.test` } },
   });
   check("platform admin can onboard a school (setup link)", viaLink.status === 201 && !!viaLink.json?.inviteToken && !viaLink.json?.inviteError, `status ${viaLink.status} ${JSON.stringify(viaLink.json)?.slice(0, 200)}`);
+  if (principal) {
+    const demoPlan = await call("/api/plan", { token: principal });
+    check("a school with no plan has every module", demoPlan.status === 200 && demoPlan.json?.plan === null && demoPlan.json?.locked?.length === 0, `status ${demoPlan.status} ${JSON.stringify(demoPlan.json)?.slice(0, 160)}`);
+  }
   const asPrincipal = principal ? await call("/api/platform/schools", { method: "POST", token: principal, body: { name: "x" } }) : null;
   if (asPrincipal) check("a principal cannot onboard a school", asPrincipal.status === 403, `status ${asPrincipal.status}`);
 
@@ -141,6 +180,8 @@ if (superadmin) {
     check("an independent teacher has no invitations", invites.status === 403, `status ${invites.status}`);
     const fees = await call("/api/fees/balances", { token: solo });
     check("school-only modules are off for an independent teacher", fees.status === 403, `status ${fees.status}`);
+    const myPlan = await call("/api/plan", { token: solo });
+    check("an independent teacher starts on the Solo plan", myPlan.status === 200 && myPlan.json?.plan?.label === "Solo" && myPlan.json?.audience === "TEACHER" && myPlan.json?.locked?.some((m) => m.id === "assistant"), `status ${myPlan.status} ${JSON.stringify(myPlan.json)?.slice(0, 200)}`);
     const school = await call("/api/platform/schools", { token: solo });
     check("an independent teacher cannot open the platform console", school.status === 403, `status ${school.status}`);
   }
@@ -156,7 +197,16 @@ if (superadmin) {
     const list = await call("/api/platform/schools", { token: superadmin });
     const row = list.json?.schools?.find((x) => x.accountType === "INDEPENDENT_TEACHER");
     check("platform console lists independent teachers with their trial", !!row && row.subscription?.state === "TRIAL", `status ${list.status}`);
+    check("the console shows the teacher's plan", row?.plan === "teacher_solo" && row?.planLabel === "Solo" && row?.planCustomised === false, JSON.stringify({ plan: row?.plan, label: row?.planLabel, custom: row?.planCustomised }));
     if (row) {
+      const noSchoolPlan = await call(`/api/platform/schools/${row.id}/plan`, { method: "PUT", token: superadmin, body: { plan: "school_standard" } });
+      check("a teacher cannot be given a school plan", noSchoolPlan.status === 400, `status ${noSchoolPlan.status}`);
+      const pro = await call(`/api/platform/schools/${row.id}/plan`, { method: "PUT", token: superadmin, body: { plan: "teacher_pro" } });
+      check("platform admin can move a teacher to Pro", pro.status === 200 && pro.json?.plan === "teacher_pro", `status ${pro.status} ${JSON.stringify(pro.json)?.slice(0, 160)}`);
+      if (solo) {
+        const nowPro = await call("/api/plan", { token: solo });
+        check("the teacher now has the assistant", nowPro.status === 200 && nowPro.json?.plan?.label === "Pro" && nowPro.json?.included?.some((m) => m.id === "assistant"), `status ${nowPro.status} ${JSON.stringify(nowPro.json)?.slice(0, 200)}`);
+      }
       const g = await call(`/api/platform/schools/${row.id}/subscription/grant`, { method: "POST", token: superadmin, body: { days: 90 } });
       check("platform admin can add paid days", g.status === 200 && g.json?.state === "ACTIVE", `status ${g.status} ${JSON.stringify(g.json)?.slice(0, 160)}`);
     }
