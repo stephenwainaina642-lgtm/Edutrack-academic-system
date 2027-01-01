@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
+import { classDeleteBlocker } from "../services/classDelete.js";
 import { SCHOOL_TYPES, curriculumOf, generateTempPassword, nextLevel, type SchoolType } from "../services/schoolDefaults.js";
 import { applySchoolType } from "../services/onboarding.js";
 import { asyncHandler } from "../middleware/error.js";
@@ -654,6 +655,39 @@ setupRouter.patch(
     const classLevel = await prisma.classLevel.update({ where: { id: found.id }, data });
     await audit({ schoolId, userId: req.user!.id, action: "classLevel.update", entity: "ClassLevel", entityId: found.id });
     res.json({ classLevel });
+  }),
+);
+
+/**
+ * Deletes a class that nothing depends on. A class with learners, examinations or fee items is refused,
+ * because those carry results and money. Its empty streams, teacher assignments, timetable slots and
+ * learning-area offers are removed with it.
+ */
+setupRouter.delete(
+  "/class-levels/:id",
+  admin,
+  asyncHandler(async (req, res) => {
+    const schoolId = schoolOf(req, res);
+    if (!schoolId) return;
+    const level = await prisma.classLevel.findFirst({ where: { id: req.params.id, schoolId } });
+    if (!level) return res.status(404).json({ error: "Class not found" });
+    const [learners, exams, feeItems] = await Promise.all([
+      prisma.student.count({ where: { stream: { classLevelId: level.id } } }),
+      prisma.exam.count({ where: { classLevelId: level.id } }),
+      prisma.feeItem.count({ where: { classLevelId: level.id } }),
+    ]);
+    const blocker = classDeleteBlocker(level.name, { learners, exams, feeItems });
+    if (blocker) return res.status(409).json({ error: blocker });
+    const streams = { stream: { classLevelId: level.id } };
+    await prisma.$transaction([
+      prisma.timetableEntry.deleteMany({ where: streams }),
+      prisma.teacherAssignment.deleteMany({ where: streams }),
+      prisma.stream.deleteMany({ where: { classLevelId: level.id } }),
+      prisma.classLevelSubject.deleteMany({ where: { classLevelId: level.id } }),
+      prisma.classLevel.delete({ where: { id: level.id } }),
+    ]);
+    await audit({ schoolId, userId: req.user!.id, action: "classLevel.delete", entity: "ClassLevel", entityId: level.id, metadata: { name: level.name } });
+    res.json({ ok: true });
   }),
 );
 

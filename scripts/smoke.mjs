@@ -47,12 +47,33 @@ if (principal) {
   }
   const platform = await call("/api/platform/schools", { token: principal });
   check("principal cannot open the platform console", platform.status === 403, `status ${platform.status}`);
+
+  // Deleting a class: an empty one goes (with its empty stream), one that still holds learners is refused.
+  const made = await call("/api/setup/class-levels", { method: "POST", token: principal, body: { name: "Smoke Class", order: 99 } });
+  const madeId = made.json?.classLevel?.id;
+  check("principal can add a class", made.status < 300 && typeof madeId === "string", `status ${made.status} ${JSON.stringify(made.json)?.slice(0, 160)}`);
+  if (madeId) {
+    const st = await call("/api/setup/streams", { method: "POST", token: principal, body: { classLevelId: madeId, name: "Smoke" } });
+    check("principal can add a stream to it", st.status < 300, `status ${st.status}`);
+    const del = await call(`/api/setup/class-levels/${madeId}`, { method: "DELETE", token: principal });
+    check("an empty class can be deleted", del.status === 200, `status ${del.status} ${JSON.stringify(del.json)?.slice(0, 160)}`);
+    const again = await call(`/api/setup/class-levels/${madeId}`, { method: "DELETE", token: principal });
+    check("deleting it twice says not found", again.status === 404, `status ${again.status}`);
+  }
+  const overview = await call("/api/setup/overview", { token: principal });
+  const busy = (overview.json?.classLevels ?? []).find((c) => c.name === "Form 1");
+  if (busy) {
+    const refused = await call(`/api/setup/class-levels/${busy.id}`, { method: "DELETE", token: principal });
+    check("a class with learners, exams or fees is refused", refused.status === 409, `status ${refused.status} ${JSON.stringify(refused.json)?.slice(0, 160)}`);
+  }
 }
 
 const teacher = await signIn("teacher@demo.local");
 if (teacher) {
   const fees = await call("/api/fees/balances", { token: teacher });
   check("teacher cannot see fee balances", fees.status === 403, `status ${fees.status}`);
+  const noDelete = await call("/api/setup/class-levels/anything", { method: "DELETE", token: teacher });
+  check("teacher cannot delete a class", noDelete.status === 403, `status ${noDelete.status}`);
 }
 
 const superadmin = await signIn("superadmin@edutrack.local");

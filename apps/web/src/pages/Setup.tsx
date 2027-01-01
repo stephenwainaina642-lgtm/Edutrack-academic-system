@@ -96,6 +96,7 @@ function Classes({ s, reload }: SectionProps) {
               <tr>
                 <th>Class</th>
                 <th>Streams</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -103,6 +104,17 @@ function Classes({ s, reload }: SectionProps) {
                 <tr key={c.id}>
                   <td>{c.name}</td>
                   <td>{c.streams.map((x) => x.name).join(", ") || "–"}</td>
+                  <td>
+                    <button
+                      className="link danger"
+                      onClick={() =>
+                        window.confirm(`Delete ${c.name}? Its streams, teacher assignments and timetable slots are removed. This cannot be undone.`) &&
+                        void run(() => api(`/setup/class-levels/${c.id}`, { method: "DELETE" }), `${c.name} deleted.`)
+                      }
+                    >
+                      Delete
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
