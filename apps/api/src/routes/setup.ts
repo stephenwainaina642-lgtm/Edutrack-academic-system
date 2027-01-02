@@ -680,6 +680,8 @@ setupRouter.delete(
     if (blocker) return res.status(409).json({ error: blocker });
     const streams = { stream: { classLevelId: level.id } };
     await prisma.$transaction([
+      prisma.lessonPlan.deleteMany({ where: { classLevelId: level.id } }),
+      prisma.schemeOfWork.deleteMany({ where: { classLevelId: level.id } }),
       prisma.timetableEntry.deleteMany({ where: streams }),
       prisma.teacherAssignment.deleteMany({ where: streams }),
       prisma.stream.deleteMany({ where: { classLevelId: level.id } }),

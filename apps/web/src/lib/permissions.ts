@@ -20,6 +20,7 @@ export const REPORT_USERS: Role[] = [...LEADERSHIP, "DIRECTOR_OF_STUDIES", "HOD"
 export const BOARDING_OFFICE: Role[] = [...LEADERSHIP, "REGISTRAR"];
 /** Class teachers and leadership keep attendance and comments. */
 export const RECORD_KEEPERS: Role[] = [...LEADERSHIP, "DIRECTOR_OF_STUDIES", "HOD", "TEACHER"];
+export const TEACHING_DOCS: Role[] = [...LEADERSHIP, "DIRECTOR_OF_STUDIES", "HOD", "TEACHER"];
 
 export function allowed(role: Role | undefined, group: Role[]): boolean {
   return !!role && (role === "SUPER_ADMIN" || group.includes(role));

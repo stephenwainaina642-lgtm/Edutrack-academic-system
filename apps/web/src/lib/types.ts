@@ -603,3 +603,71 @@ export interface BoardingSummary {
   pendingExeats: number;
   out: { id: string; returnBy: string; overdue: boolean; student: BoardingLearner }[];
 }
+
+// ---- Schemes of work and lesson plans ---------------------------------------------------------------
+
+export interface TeachingOptions {
+  subjects: { id: string; name: string; code: string }[];
+  classLevels: { id: string; name: string; phase: string }[];
+  terms: { id: string; name: string; year: string; current: boolean }[];
+  /** A teacher may plan only for these pairs; null means no restriction. */
+  pairs: { subjectId: string; classLevelId: string }[] | null;
+  readsAll: boolean;
+}
+
+export interface SchemeRow {
+  week: number;
+  lesson: number;
+  strand: string;
+  subStrand: string;
+  outcomes: string;
+  inquiry: string;
+  experiences: string;
+  resources: string;
+  assessment: string;
+  remarks: string;
+}
+
+interface TeachingRefs {
+  subject: { id: string; name: string; code: string };
+  classLevel: { id: string; name: string };
+  term: { id: string; name: string; year: string };
+  author: { id: string; firstName: string; lastName: string };
+  updatedAt: string;
+}
+
+export interface SchemeSummary extends TeachingRefs {
+  id: string;
+  title: string;
+  rowCount: number;
+}
+export interface Scheme extends SchemeSummary {
+  rows: SchemeRow[];
+}
+
+export interface LessonContent {
+  strand: string;
+  subStrand: string;
+  outcomes: string;
+  inquiry: string;
+  competencies: string;
+  values: string;
+  resources: string;
+  introduction: string;
+  development: string;
+  conclusion: string;
+  assessment: string;
+  reflection: string;
+}
+
+export interface LessonSummary extends TeachingRefs {
+  id: string;
+  topic: string;
+  date: string | null;
+  durationMinutes: number;
+  status: "DRAFT" | "READY";
+  scheme: { id: string; title: string } | null;
+}
+export interface Lesson extends LessonSummary {
+  content: LessonContent;
+}

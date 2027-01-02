@@ -82,6 +82,73 @@ if (teacher) {
   check("teacher cannot delete a class", noDelete.status === 403, `status ${noDelete.status}`);
 }
 
+// ---- Schemes of work and lesson plans ----------------------------------------------------------
+if (principal && teacher) {
+  const opts = await call("/api/teaching/options", { token: teacher });
+  check("a teacher is offered only their assigned classes", opts.status === 200 && Array.isArray(opts.json?.pairs) && opts.json.pairs.length > 0 && opts.json.readsAll === false, `status ${opts.status} ${JSON.stringify(opts.json)?.slice(0, 160)}`);
+  const pair = opts.json?.pairs?.[0];
+  const term = opts.json?.terms?.find((t) => t.current) ?? opts.json?.terms?.[0];
+  if (pair && term) {
+    const mk = await call("/api/teaching/schemes", {
+      method: "POST",
+      token: teacher,
+      body: { ...pair, termId: term.id, title: "Smoke scheme", rows: [{ week: 2, lesson: 1, strand: "B" }, { week: 1, lesson: 1, strand: "A", subStrand: "Sub A" }] },
+    });
+    const schemeId = mk.json?.scheme?.id;
+    check("a teacher can write a scheme of work, saved in week order", mk.status === 201 && mk.json?.scheme?.rows?.[0]?.week === 1, `status ${mk.status} ${JSON.stringify(mk.json)?.slice(0, 200)}`);
+    if (schemeId) {
+      const made = await call("/api/teaching/lessons/from-scheme", { method: "POST", token: teacher, body: { schemeId, rows: [0] } });
+      check("a lesson plan can be made from a scheme line", made.status === 201 && made.json?.created?.length === 1, `status ${made.status} ${JSON.stringify(made.json)?.slice(0, 160)}`);
+      const lessons = await call("/api/teaching/lessons", { token: teacher });
+      check("the lesson plan takes its title from the line", lessons.status === 200 && lessons.json?.lessons?.some((l) => l.topic === "Sub A"), `status ${lessons.status}`);
+      const lessonId = made.json?.created?.[0];
+      if (lessonId) {
+        const one = await call(`/api/teaching/lessons/${lessonId}`, { token: teacher });
+        check("the lesson plan opens with its sections", one.status === 200 && typeof one.json?.lesson?.content?.introduction === "string", `status ${one.status}`);
+        const edit = await call(`/api/teaching/lessons/${lessonId}`, {
+          method: "PUT",
+          token: teacher,
+          body: { ...pair, termId: term.id, schemeId, date: "2027-02-01", topic: "Sub A", durationMinutes: 40, status: "READY", content: one.json?.lesson?.content },
+        });
+        check("a lesson plan can be marked ready", edit.status === 200 && edit.json?.lesson?.status === "READY" && edit.json?.lesson?.date === "2027-02-01", `status ${edit.status} ${JSON.stringify(edit.json)?.slice(0, 160)}`);
+      }
+      const asPrincipal = await call(`/api/teaching/schemes/${schemeId}`, { token: principal });
+      check("leadership can read a teacher's scheme", asPrincipal.status === 200 && asPrincipal.json?.scheme?.title === "Smoke scheme", `status ${asPrincipal.status}`);
+    }
+    const bogus = await call("/api/teaching/schemes", { method: "POST", token: teacher, body: { subjectId: "nope", classLevelId: pair.classLevelId, termId: term.id, title: "x", rows: [] } });
+    check("a made-up learning area is refused", bogus.status === 400 || bogus.status === 403, `status ${bogus.status}`);
+    const tooLong = await call("/api/teaching/schemes", { method: "POST", token: teacher, body: { ...pair, termId: term.id, title: "x", rows: [{ week: 1, lesson: 1, outcomes: "x".repeat(1501) }] } });
+    check("an over-long field is refused", tooLong.status === 400, `status ${tooLong.status}`);
+
+    // A class the teacher is not assigned to: refused for them, allowed for leadership, and removed with the class.
+    const extra = await call("/api/setup/class-levels", { method: "POST", token: principal, body: { name: "Smoke Plan Class", order: 98 } });
+    const extraId = extra.json?.classLevel?.id;
+    if (extraId) {
+      const refused = await call("/api/teaching/schemes", { method: "POST", token: teacher, body: { ...pair, classLevelId: extraId, termId: term.id, title: "Not mine", rows: [] } });
+      check("a teacher cannot plan for a class they are not assigned to", refused.status === 403, `status ${refused.status} ${JSON.stringify(refused.json)?.slice(0, 160)}`);
+      const lead = await call("/api/teaching/schemes", { method: "POST", token: principal, body: { ...pair, classLevelId: extraId, termId: term.id, title: "Leadership scheme", rows: [{ week: 1, lesson: 1, strand: "S" }] } });
+      check("leadership can plan for any class", lead.status === 201, `status ${lead.status} ${JSON.stringify(lead.json)?.slice(0, 160)}`);
+      const mineOnly = await call("/api/teaching/schemes", { token: teacher });
+      check("a teacher does not see leadership's schemes", mineOnly.status === 200 && !mineOnly.json?.schemes?.some((x) => x.title === "Leadership scheme"), `status ${mineOnly.status}`);
+      const blocked = await call(`/api/teaching/schemes/${lead.json?.scheme?.id}`, { method: "DELETE", token: teacher });
+      check("a teacher cannot delete someone else's scheme", blocked.status === 404, `status ${blocked.status}`);
+      const gone = await call(`/api/setup/class-levels/${extraId}`, { method: "DELETE", token: principal });
+      check("deleting a class also removes its schemes and lesson plans", gone.status === 200, `status ${gone.status} ${JSON.stringify(gone.json)?.slice(0, 160)}`);
+    }
+    if (schemeId) {
+      const del = await call(`/api/teaching/schemes/${schemeId}`, { method: "DELETE", token: teacher });
+      check("a teacher can delete their own scheme", del.status === 200, `status ${del.status}`);
+      const again = await call(`/api/teaching/schemes/${schemeId}`, { method: "DELETE", token: teacher });
+      check("deleting it twice says not found", again.status === 404, `status ${again.status}`);
+    }
+  }
+  const officer = await signIn("examofficer@demo.local");
+  if (officer) {
+    const r = await call("/api/teaching/schemes", { token: officer });
+    check("the exam officer has no lesson-plan access", r.status === 403, `status ${r.status}`);
+  }
+}
+
 const superadmin = await signIn("superadmin@edutrack.local");
 if (superadmin) {
   for (const path of ["/api/platform/schools", "/api/platform/overview"]) {

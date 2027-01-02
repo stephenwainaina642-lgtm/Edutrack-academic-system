@@ -29,8 +29,8 @@ export const PLANS: PlanDef[] = [
     id: "school_standard",
     label: "Standard",
     audience: "SCHOOL",
-    tagline: "Adds analysis, term reports, teacher reports, the timetable and results to guardians.",
-    modules: ["report_cards", "records", "promotion", "analysis", "term_reports", "teacher_reports", "timetable", "guardian_messages"],
+    tagline: "Adds analysis, term reports, teacher reports, the timetable, lesson plans and results to guardians.",
+    modules: ["report_cards", "records", "promotion", "analysis", "term_reports", "teacher_reports", "timetable", "guardian_messages", "lesson_plans"],
   },
   {
     id: "school_premium",
@@ -43,15 +43,15 @@ export const PLANS: PlanDef[] = [
     id: "teacher_solo",
     label: "Solo",
     audience: "TEACHER",
-    tagline: "Your own classes and learners: marks, analysis, term reports and report cards.",
-    modules: ["analysis", "report_cards", "term_reports", "records", "promotion"],
+    tagline: "Your own classes and learners: marks, analysis, term reports, report cards and lesson plans.",
+    modules: ["analysis", "report_cards", "term_reports", "records", "promotion", "lesson_plans"],
   },
   {
     id: "teacher_pro",
     label: "Pro",
     audience: "TEACHER",
     tagline: "Adds the assistant and results sent to guardians.",
-    modules: ["analysis", "report_cards", "term_reports", "records", "promotion", "assistant", "guardian_messages"],
+    modules: ["analysis", "report_cards", "term_reports", "records", "promotion", "lesson_plans", "assistant", "guardian_messages"],
   },
 ];
 

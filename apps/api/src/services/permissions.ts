@@ -19,6 +19,9 @@ export const RESULT_VIEWERS: Role[] = [...ACADEMIC_OFFICE, "HOD", "TEACHER"];
 export const REPORT_AUTHORS: Role[] = ["TEACHER", "HOD", "EXAM_OFFICER", "DIRECTOR_OF_STUDIES", "REGISTRAR"];
 export const REPORT_REVIEWERS: Role[] = [...LEADERSHIP, "DIRECTOR_OF_STUDIES"];
 
+/** Who keeps schemes of work and lesson plans. Teachers see and change only their own; reviewers read everyone's. */
+export const TEACHING_DOCS: Role[] = [...LEADERSHIP, "DIRECTOR_OF_STUDIES", "HOD", "TEACHER"];
+
 /**
  * Who handles school fees: leadership, the registrar and the bursar. Taking payments and reading balances is open to all of them.
  * Waivers and voiding a receipt stay with leadership, so whoever takes cash cannot cancel their own receipt.

@@ -258,6 +258,10 @@ On **School fees**, the **Reminders** tab sends an SMS to the guardians of learn
 
 See [DEPLOYMENT.md](DEPLOYMENT.md): Render (click-through, recommended to start) or your own server with Docker, automatic HTTPS and nightly backups. A GitHub Actions check (`.github/workflows/ci.yml`) runs the type check, the tests, a web build, and a real-database sign-in test on every push.
 
+## Schemes of work and lesson plans
+
+Open **Lesson plans** in the Learners menu. A teacher writes a **scheme of work** for a term (one line per lesson: strand, sub-strand, learning outcomes, inquiry questions, experiences, resources, assessment, remarks) and **lesson plans** for single lessons. Select lines of a saved scheme and choose **Make lesson plans** to start each plan with what the scheme says. Headings follow the KICD CBC wording for CBC classes and the topic and objective wording for Form 1 to 4. Both print as a PDF. A teacher can plan only for the classes and learning areas assigned to them and sees only their own documents; the principal, deputies and director of studies can read everyone's, and the principal and deputies can also correct or delete them. Deleting a class removes its schemes and lesson plans. It is the `lesson_plans` module, included in Standard, Premium, Solo and Pro but not Starter.
+
 ## Plans
 
 Every account is on a plan, which is a fixed bundle of the optional modules. Learners, examinations, marks entry, results, staff and setup are core and come with every plan.
@@ -265,9 +269,9 @@ Every account is on a plan, which is a fixed bundle of the optional modules. Lea
 | Audience | Plan | Adds |
 | --- | --- | --- |
 | School | Starter | Report cards, attendance and remarks, year-end promotion |
-| School | Standard | Analysis, term reports, teacher reports, timetable, results to guardians |
+| School | Standard | Analysis, term reports, teacher reports, timetable, lesson plans, results to guardians |
 | School | Premium | Fees, boarding, the school assistant (everything) |
-| Teacher | Solo | Analysis, report cards, term reports, attendance and remarks, promotion |
+| Teacher | Solo | Analysis, report cards, term reports, attendance and remarks, promotion, lesson plans |
 | Teacher | Pro | The assistant and results to guardians |
 
 The platform administrator picks a plan when onboarding a school, and can change it under **Manage** in the console; changing a plan sets the modules to exactly what it includes, and adjusting modules by hand afterwards shows as "Customised". Schools and teachers see what they have and what they lack under **Your plan**. Independent teachers start on Solo. The plans are defined in `apps/api/src/services/plans.ts`. Prices are not kept in the code.

@@ -108,7 +108,7 @@ function Classes({ s, reload }: SectionProps) {
                     <button
                       className="link danger"
                       onClick={() =>
-                        window.confirm(`Delete ${c.name}? Its streams, teacher assignments and timetable slots are removed. This cannot be undone.`) &&
+                        window.confirm(`Delete ${c.name}? Its streams, teacher assignments, timetable slots, schemes of work and lesson plans are removed. This cannot be undone.`) &&
                         void run(() => api(`/setup/class-levels/${c.id}`, { method: "DELETE" }), `${c.name} deleted.`)
                       }
                     >

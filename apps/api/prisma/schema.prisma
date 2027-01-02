@@ -229,6 +229,8 @@ model School {
   placements      BoardingPlacement[]
   exeats          ExeatRequest[]
   optOuts         GuardianOptOut[]
+  schemes         SchemeOfWork[]
+  lessonPlans     LessonPlan[]
 }
 
 model User {
@@ -256,6 +258,8 @@ model User {
   notifications Notification[]
   auditLogs     AuditLog[]
   timetable     TimetableEntry[]
+  schemes       SchemeOfWork[] @relation("SchemeAuthor")
+  lessonPlans   LessonPlan[]   @relation("LessonAuthor")
   recordedPayments FeePayment[]    @relation("PaymentRecorder")
   adjustments   FeeAdjustment[]    @relation("AdjustmentAuthor")
   approvedExeats ExeatRequest[]    @relation("ExeatApprover")
@@ -302,6 +306,8 @@ model Term {
   feeItems       FeeItem[]
   feePayments    FeePayment[]
   feeAdjustments FeeAdjustment[]
+  schemes        SchemeOfWork[]
+  lessonPlans    LessonPlan[]
 
   @@unique([academicYearId, name])
 }
@@ -319,6 +325,8 @@ model ClassLevel {
   offered  ClassLevelSubject[]
   exams    Exam[]
   feeItems FeeItem[]
+  schemes  SchemeOfWork[]
+  lessonPlans LessonPlan[]
 
   @@unique([schoolId, name])
 }
@@ -354,6 +362,8 @@ model Subject {
   examSubjects    ExamSubject[]
   studentSubjects StudentSubject[]
   timetable       TimetableEntry[]
+  schemes         SchemeOfWork[]
+  lessonPlans     LessonPlan[]
 
   @@unique([schoolId, code])
 }
@@ -837,4 +847,60 @@ model BillingPayment {
   paidAt            DateTime?
 
   @@index([schoolId, createdAt])
+}
+
+// ---- Schemes of work and lesson plans -------------------------------------------------------------
+
+enum LessonStatus {
+  DRAFT
+  READY
+}
+
+// A teacher's plan for a term: one row per lesson or week (strand, outcomes, activities, resources, assessment).
+model SchemeOfWork {
+  id           String     @id @default(cuid())
+  schoolId     String
+  school       School     @relation(fields: [schoolId], references: [id])
+  authorId     String
+  author       User       @relation("SchemeAuthor", fields: [authorId], references: [id])
+  subjectId    String
+  subject      Subject    @relation(fields: [subjectId], references: [id])
+  classLevelId String
+  classLevel   ClassLevel @relation(fields: [classLevelId], references: [id])
+  termId       String
+  term         Term       @relation(fields: [termId], references: [id])
+  title        String
+  rows         Json
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  lessons LessonPlan[]
+
+  @@index([schoolId, authorId])
+}
+
+// One lesson, written out. `content` holds the sections (outcomes, introduction, development, ...).
+model LessonPlan {
+  id              String       @id @default(cuid())
+  schoolId        String
+  school          School       @relation(fields: [schoolId], references: [id])
+  authorId        String
+  author          User         @relation("LessonAuthor", fields: [authorId], references: [id])
+  subjectId       String
+  subject         Subject      @relation(fields: [subjectId], references: [id])
+  classLevelId    String
+  classLevel      ClassLevel   @relation(fields: [classLevelId], references: [id])
+  termId          String
+  term            Term         @relation(fields: [termId], references: [id])
+  schemeId        String?
+  scheme          SchemeOfWork? @relation(fields: [schemeId], references: [id], onDelete: SetNull)
+  date            DateTime?
+  topic           String
+  durationMinutes Int          @default(40)
+  content         Json
+  status          LessonStatus @default(DRAFT)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([schoolId, authorId])
 }
